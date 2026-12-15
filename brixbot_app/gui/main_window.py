@@ -40,6 +40,7 @@ from ..engine.runtime import Program
 from ..engine.hardware import SLOT_KEY, Hardware, Slot, assign_slots, free_slots, load_hardware, slot_key
 from ..engine.specs import APP_SPECS, HUB_LIMITS, HUB_SPECS, HUB_UNSUPPORTED, SIDE_APP, SIDE_HUB
 from ..modes import MODES, Mode, can_switch, is_generated, mode_of, switch_mode
+from . import mode_cards
 from ..serlink import Frame, Link
 from . import logo, theme
 from .app_widgets import make_view
@@ -1032,6 +1033,7 @@ class MainWindow(QMainWindow):
         self._mark()
 
     def _populate_side(self, col: Column, side: str, section: dict, program: Program | None) -> None:
+        mode = mode_of(self.doc.data)
         specs = HUB_SPECS if side == SIDE_HUB else APP_SPECS
         fn_list = section.get("functions") if isinstance(section.get("functions"), list) else []
         funcs = {str(f.get("id")): f.get("#name") or f"function {f.get('id')}"
@@ -1062,6 +1064,10 @@ class MainWindow(QMainWindow):
                     self._views.append(view)
             if spec is None:
                 card.add_row("not supported")
+                col.add(card)
+                continue
+            mode_cards.decorate(mode, self, card, side, c)
+            if not mode.functions:              # e.g. Toy: no handlers or controls in view
                 col.add(card)
                 continue
             rows: list[str] = []
@@ -1106,6 +1112,10 @@ class MainWindow(QMainWindow):
                     val = f" = {v.get('value')}" if v.get("value") is not None else ""
                     g.add_row(f"{name}: {v.get('type')}{val}")
             col.add(g)
+        if not mode.functions:
+            if not comps:
+                col.add(Card("(empty)", "global", ["Use + Add to add components."]))
+            return
         if handlers:
             h = Card("Socket handlers", "handler")
             for text, p in handlers:

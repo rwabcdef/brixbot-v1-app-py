@@ -97,6 +97,13 @@ One JSON file holds both sides (see `examples/demo_project.json`):
   chooses one from a function and `get` reads it.
 * Keys starting with `#` are comments (`#name` is used as a label).
 
+**Editing modes** (View > Mode). **Builder** is the full editor described
+above. **Toy** is for beginners: you add app switches, buttons and percent dials
+and hub leds and motors, then pick in each app control's card which hub
+component it drives (a switch or button: a led; a percent dial: a motor). The
+app makes the socket and the functions itself, out of sight. Switching a Toy
+project to Builder keeps all of that, as ordinary items you can edit.
+
 **Generate** builds the hub string from `hub` + `sockets`, dropping comments,
 `appFunctions`, nulls and empty arrays. The hub accepts at most 6143 chars.
 

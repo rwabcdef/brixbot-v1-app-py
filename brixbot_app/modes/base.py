@@ -62,12 +62,25 @@ def _item_lists(data: dict) -> Iterator[list]:
 
 
 def remove_generated(data: dict) -> None:
-    """Drop every generated item (a mode's sync() starts here)."""
+    """Drop every generated item (a mode's sync() starts here): whole items, schemas,
+    and event entries / bindings a mode added to the user's own components."""
     for items in _item_lists(data):
         items[:] = [it for it in items if not is_generated(it)]
     for s in data.get("sockets") or []:
         if isinstance(s, dict) and isinstance(s.get("schemas"), list):
             s["schemas"][:] = [sc for sc in s["schemas"] if not is_generated(sc)]
+    for side in ("hub", "app"):
+        for c in (data.get(side) or {}).get("components") or []:
+            if not isinstance(c, dict) or not isinstance(c.get("events"), list):
+                continue
+            events = [e for e in c["events"] if not is_generated(e)]
+            for e in events:
+                if isinstance(e, dict) and isinstance(e.get("functions"), list):
+                    e["functions"][:] = [b for b in e["functions"] if not is_generated(b)]
+            if events:
+                c["events"] = events
+            else:
+                c.pop("events")
 
 
 def adopt_generated(data: dict) -> None:

@@ -60,7 +60,7 @@ Pump the Qt events until `busy` is false after each step.
 | `engine/project.py` | Project file: load and save, `generate()` (the hub string) and `verify()`. |
 | `engine/hardware.py`, `brixbot_app/hardware/*.json` | The hub's available components: one file per hardware type (breadboard `brixbot-uno-r4-v1`, shield `brixbot-uno-r4-shield-v1`), listing each type's slots (pins) in the hub's pin-table order. A pin listed under several types is shared between them. `hub_layout()` writes each pinned component's pin into the hub key `pin`. |
 | `brixbot_app/editor/` | No Qt. `document.py` is the project with undo / redo and a dirty flag; every change goes through `Document.apply()`. `templates.py` makes new items with free ids. `controls.py` connects a socket schema to a component command (it makes a `#control` function and the binding) and finds those connections. `refs.py` finds and renames users of functions, components, sockets and globals, and renders pseudo code. |
-| `brixbot_app/modes/` | No Qt. Editing modes. `base.py` is `Mode` (columns shown, component types offered, whether functions are shown, `sync()`, `issues()`); `MODES` in `__init__.py` registers them. Only `builder` exists so far; Toy and Code are planned. |
+| `brixbot_app/modes/` | No Qt. Editing modes. `base.py` is `Mode` (columns shown, component types offered, whether functions are shown, `sync()`, `issues()`); `MODES` in `__init__.py` registers them: `toy`, `builder` (Code is planned). `toy.py` compiles Toy links. `gui/mode_cards.py` adds per-mode rows and widgets to the column cards. |
 | `brixbot_app/hubio.py` | `CONFG` operations: `query`, `load`, `run`, `stop`, `detect`. They block, so call them from worker threads only. |
 | `brixbot_app/gui/` | `main_window.py`, `cards.py` (clickable column cards), `dashboard.py` (the run dashboard of app components), `app_widgets.py` (views of the models), `theme.py` (the Light and Dark themes) and `bridge.py`. |
 | `brixbot_app/gui/edit/` | The Editor dock. `fields.py` holds the form widgets, `items.py` one editor per item kind (component, function, socket, globals) and `panel.py` the dock with Form / JSON tabs. |
@@ -94,7 +94,13 @@ A project's `mode` key names its editing mode (`brixbot_app/modes/`). It is `bui
 - `Document.apply()` runs `sync()` after every change, in the same undo step; opening a project runs it too. Verify, generate, load and run therefore need no mode code. `Project.verify()` adds the mode's `issues()`.
 - View > Mode switches mode (`switch_mode`). Going to Builder is always allowed and keeps the generated items as ordinary ones. Going to another mode needs an empty project (v1).
 - The main window takes the columns shown and the Add menus from the mode (`_apply_mode`, `_fill_add_menus`).
-- To add a mode, write a `Mode` subclass in `modes/` and add it to `MODES`.
+- To add a mode, write a `Mode` subclass in `modes/` and add it to `MODES`. If it shows something on the column cards, add a hook in `gui/mode_cards.py`.
+- **Toy** (`modes/toy.py`). The App and Hub columns only, with no functions, handlers or sockets.
+  - App components: `switch`, `button`, `percentDial`. Hub components: `led`, `motor`.
+  - Each app control drives one hub component, picked in its card's "drives" combo. The links are stored as `"toy": {"links": [{"app": [type, id], "hub": [type, id]}]}`.
+  - `sync()` generates one socket `TOY00` (app to hub), with one schema per target action: led on / off, motor percent. The hub functions are made per target, so several controls can share a led. The app functions are bound to the controls' events.
+  - A motor percent of 0 sets it idle; any other value is `setPercent` then `setDirection('F')`.
+  - Links to deleted or retyped components are dropped. An unlinked control or a type Toy doesn't offer is a verify error.
 
 ## Hardware (hub) detect
 
