@@ -4,6 +4,10 @@ Every change goes through apply(label, mutate): the project data is
 snapshotted first, so undo is a plain restore. Items are addressed by paths
 into the project JSON, e.g. ("hub", "components", 2) or ("sockets", 0).
 
+After each change (and when a project is opened) the project's mode
+regenerates its generated items (modes.mode_of(data).sync), in the same undo
+step, so they always match what the user edited.
+
 No Qt here: observers are plain callables, called after every change.
 """
 
@@ -13,6 +17,7 @@ import copy
 from typing import Any, Callable
 
 from ..engine.project import Project
+from ..modes import mode_of
 
 Path = tuple
 
@@ -57,6 +62,7 @@ class Document:
     def __init__(self, project: Project | None = None):
         self.project = project or Project()
         normalize(self.project.data)
+        mode_of(self.project.data).sync(self.project.data)
         self._undo: list[tuple[str, dict, int]] = []
         self._redo: list[tuple[str, dict, int]] = []
         self._rev = 0
@@ -98,6 +104,7 @@ class Document:
         before = copy.deepcopy(self.data)
         try:
             result = mutate(self.data)
+            mode_of(self.data).sync(self.data)
         except Exception:
             self.project.data = before
             raise

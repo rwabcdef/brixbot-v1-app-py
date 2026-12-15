@@ -39,6 +39,7 @@ from ..engine.project import HARDWARE_TYPES, Project, VerifyResult
 from ..engine.runtime import Program
 from ..engine.hardware import SLOT_KEY, Hardware, Slot, assign_slots, free_slots, load_hardware, slot_key
 from ..engine.specs import APP_SPECS, HUB_LIMITS, HUB_SPECS, HUB_UNSUPPORTED, SIDE_APP, SIDE_HUB
+from ..modes import MODES, Mode, can_switch, is_generated, mode_of, switch_mode
 from ..serlink import Frame, Link
 from . import logo, theme
 from .app_widgets import make_view
@@ -93,6 +94,7 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._build_ui()
         self._build_theme_menu()
+        self._build_mode_menu()
         self._build_help_menu()
         self._attach(self.doc)
         if project_path:
@@ -233,7 +235,8 @@ class MainWindow(QMainWindow):
         self.col_hub = Column("Hub")
         self.col_link = Column("Link")
         self.col_app = Column("App")
-        for c in (self.col_hub, self.col_link, self.col_app):
+        self.col_areas: dict[str, QScrollArea] = {}         # pane name -> its scroll area (hidden by modes)
+        for name, c in (("hub", self.col_hub), ("link", self.col_link), ("app", self.col_app)):
             c.on_click = self.select
             c.on_menu = self._item_menu
             sa = QScrollArea()
@@ -241,6 +244,7 @@ class MainWindow(QMainWindow):
             sa.setWidget(c)
             sa.setFrameShape(QScrollArea.Shape.NoFrame)
             colsl.addWidget(sa, 1)
+            self.col_areas[name] = sa
         self._build_add_menus()
         self.dashboard = Dashboard()
         self.body = QStackedWidget()
@@ -291,24 +295,90 @@ class MainWindow(QMainWindow):
         self._update_hw_title()
 
     def _build_add_menus(self) -> None:
+        self._fill_add_menus(mode_of(self.doc.data))
+        for menu in (self.col_hub.view_menu, self.menu_view):
+            menu.addAction("Available components...", self.show_available)
+        self.col_hub.show_view()
+
+    def _fill_add_menus(self, mode: Mode) -> None:
+        """The Add menus (column buttons and Edit > Add to ...), offering what the mode allows."""
         for side, col in ((SIDE_HUB, self.col_hub), (SIDE_APP, self.col_app)):
-            specs = HUB_SPECS if side == SIDE_HUB else APP_SPECS
             for menu in (col.add_menu, self.menu_add[side]):
+                menu.clear()
                 cm = menu.addMenu("Component")
                 if side == SIDE_HUB:
                     cm.aboutToShow.connect(lambda cm=cm: self._fill_hub_component_menu(cm))
                 else:
-                    for t in specs:
-                        cm.addAction(t, lambda s=side, t=t: self.add_component(s, t))
-                fm = menu.addMenu("Function")
-                fm.addAction("basic (list of operations)", lambda s=side: self.add_function(s, "basic"))
-                fm.addAction("conditional (if / elif / else)", lambda s=side: self.add_function(s, "conditional"))
-                menu.addAction("Globals...", lambda s=side: self.select((s, "globals")))
+                    for t in APP_SPECS:
+                        if mode.allows(side, t):
+                            cm.addAction(t, lambda s=side, t=t: self.add_component(s, t))
+                if mode.functions:
+                    fm = menu.addMenu("Function")
+                    fm.addAction("basic (list of operations)", lambda s=side: self.add_function(s, "basic"))
+                    fm.addAction("conditional (if / elif / else)",
+                                 lambda s=side: self.add_function(s, "conditional"))
+                    menu.addAction("Globals...", lambda s=side: self.select((s, "globals")))
         for menu in (self.col_link.add_menu, self.menu_add["link"]):
+            menu.clear()
             menu.addAction("Socket", self.add_socket)
-        for menu in (self.col_hub.view_menu, self.menu_view):
-            menu.addAction("Available components...", self.show_available)
-        self.col_hub.show_view()
+        self.menu_add["link"].menuAction().setVisible("link" in mode.panes)
+
+    def _build_mode_menu(self) -> None:
+        """View > Mode: one entry per editing mode (modes.MODES)."""
+        self.menu_view.addSeparator()
+        mm = self.menu_view.addMenu("&Mode")
+        self.mode_actions: dict[str, QAction] = {}
+        group = QActionGroup(self)
+        group.setExclusive(True)
+        for name, mode in MODES.items():
+            a = QAction(mode.title, self, checkable=True)
+            a.setToolTip(mode.description)
+            a.triggered.connect(lambda _=False, n=name: self.set_mode(n))
+            group.addAction(a)
+            mm.addAction(a)
+            self.mode_actions[name] = a
+        mm.menuAction().setVisible(len(MODES) > 1)
+        self._mode_name: str | None = None
+        self._apply_mode()
+
+    def _apply_mode(self) -> None:
+        """Show the current mode: its columns, Add menus and the View > Mode check."""
+        mode = mode_of(self.doc.data)
+        if mode.name == self._mode_name:
+            return
+        self._mode_name = mode.name
+        for name, area in self.col_areas.items():
+            area.setVisible(name in mode.panes)
+        self._fill_add_menus(mode)
+        for name, a in self.mode_actions.items():
+            a.setChecked(name == mode.name)
+
+    def set_mode(self, name: str) -> None:
+        """Switch the editing mode (View > Mode). Back to Builder keeps the generated
+        items as ordinary ones; another mode needs an empty project for now."""
+        current = mode_of(self.doc.data)
+        if name == current.name or not self._can_edit():
+            self._apply_mode_checks()
+            return
+        if not can_switch(self.doc.data, name):
+            self.ask("Mode", f"{MODES[name].title} mode can only be chosen for a new, empty project.",
+                     QMessageBox.StandardButton.Ok, QMessageBox.StandardButton.Ok)
+            self._apply_mode_checks()
+            return
+        if name == "builder" and current.name != "builder":
+            r = self.ask("Mode", f"Switch to Builder? What {current.title} mode generated becomes ordinary "
+                         "items you edit yourself; you cannot switch back.",
+                         QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                         QMessageBox.StandardButton.Cancel)
+            if r != QMessageBox.StandardButton.Ok:
+                self._apply_mode_checks()
+                return
+        self.doc.apply(f"mode {MODES[name].title}", lambda d: switch_mode(d, name))
+        self.log(f"mode: {MODES[name].title}")
+
+    def _apply_mode_checks(self) -> None:
+        for n, a in self.mode_actions.items():
+            a.setChecked(n == mode_of(self.doc.data).name)
 
     def _build_theme_menu(self) -> None:
         self.menu_view.addSeparator()
@@ -339,7 +409,10 @@ class MainWindow(QMainWindow):
         menu.clear()
         hw = self.hardware
         comps = self.doc.get(("hub", "components")) or []
+        mode = mode_of(self.doc.data)
         for t in HUB_SPECS:
+            if not mode.allows(SIDE_HUB, t):
+                continue
             slots = hw.slots.get(t, []) if hw else []
             if not slots:
                 menu.addAction(t, lambda t=t: self.add_component(SIDE_HUB, t))
@@ -402,7 +475,7 @@ class MainWindow(QMainWindow):
         self.act_redo.setEnabled(editable and self.doc.can_redo())
         self.act_undo.setText(f"&Undo {self.doc.undo_label()}".rstrip())
         self.act_redo.setText(f"&Redo {self.doc.redo_label()}".rstrip())
-        self.panel.set_read_only(running)
+        self.panel.set_read_only(running or self._selected_generated())
         self._update_hw_title()
 
     def _set_busy(self, busy: bool, msg: str = "") -> None:
@@ -437,6 +510,8 @@ class MainWindow(QMainWindow):
 
     def _doc_changed(self) -> None:
         """After any change (edit, undo, open): rebuild the app side, the columns, verify."""
+        if hasattr(self, "mode_actions"):
+            self._apply_mode()
         if not self.running:
             self._rebuild_app()
         self._live_verify()
@@ -628,7 +703,7 @@ class MainWindow(QMainWindow):
             return
         side = None if kind == "socket" else p[0]
         self.panel.set_item(kind, side, p, copy.deepcopy(v), self._ctx(side, p), self._title_of(p))
-        self.panel.set_read_only(self.running)
+        self.panel.set_read_only(self.running or is_generated(v))
         self._mark()
 
     def _mark(self) -> None:
@@ -684,6 +759,9 @@ class MainWindow(QMainWindow):
             self.log("stop running before editing", "warn")
             return False
         return True
+
+    def _selected_generated(self) -> bool:
+        return self.selected is not None and is_generated(self.doc.get(self.selected))
 
     def _insert(self, list_path: tuple, item: dict, label: str, index: int | None = None) -> None:
         if not self._can_edit():
@@ -745,6 +823,9 @@ class MainWindow(QMainWindow):
 
     def delete_item(self, path: tuple) -> None:
         if not self._can_edit():
+            return
+        if is_generated(self.doc.get(path)):
+            self.log(f"{mode_of(self.doc.data).title} mode made this item; change it there", "warn")
             return
         kind = item_kind(path)
         v = self.doc.get(path)
@@ -925,7 +1006,7 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         menu.addAction("Edit", lambda: self.select(path))
         if kind != "globals":
-            editable = not self.running
+            editable = not self.running and not is_generated(self.doc.get(path))
             for text, fn in (("Duplicate", lambda: self.duplicate_item(path)),
                              ("Move up", lambda: self.move_item(path, -1)),
                              ("Move down", lambda: self.move_item(path, 1)),

@@ -4,7 +4,8 @@
       "hardware": "brixbot-uno-r4-v1",
       "hub":     { "globals": [...], "components": [...], "functions": [...] },
       "sockets": [ ... ],     # shared by hub and app (the Link column)
-      "app":     { "globals": [...], "components": [...], "functions": [...] }
+      "app":     { "globals": [...], "components": [...], "functions": [...] },
+      "mode":    "toy"        # optional editing mode (modes/), default "builder"
     }
 
 Socket schemas bind receive-side functions per side: "functions" are hub
@@ -153,6 +154,11 @@ class Project:
         self.data["hardware"] = value
 
     @property
+    def mode(self) -> str:
+        """The editing mode's name (modes.MODES); "builder" when the file names none."""
+        return self.data.get("mode") or "builder"
+
+    @property
     def hub(self) -> dict:
         return self.data.get("hub") or {}
 
@@ -220,6 +226,8 @@ class Project:
         except E.BuildError as exc:
             res.errors.append(exc.describe("app") + self.locate(SIDE_APP, exc))
             res.issues.append((SIDE_APP, exc))
+        from ..modes import mode_of             # (modes build on the engine)
+        res.errors.extend(mode_of(self.data).issues(self.data))
         res.hub_config_len = len(self.generate())
         if res.hub_config_len > HUB_LIMITS["config_len"]:
             res.errors.append(f"hub config is {res.hub_config_len} chars, the hub takes at most "
