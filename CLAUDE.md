@@ -85,6 +85,16 @@ Pump the Qt events until `busy` is false after each step.
   - Font-only stylesheets on widgets are fine.
 - **Errors.** A config error is a `BuildError(code, detail, section, index)`. Codes match the hub's `Err` codes. `Project.verify()` adds the item's `#name` to the message.
 
+## Hardware (hub) detect
+
+Detect (`hubio.detect()`) has two layers:
+- **Which ports, and what board: standard USB.** pyserial lists the OS serial ports. `board_name()` maps a port's USB VID:PID to an Arduino board name through `USB_BOARDS`, e.g. `2341:0069` is the UNO R4 Minima. The Select hardware port list shows that name.
+- **Whether it is a hub: BrixBot's own protocol.** `probe()` opens a port and sends a CONFG `Q`. The port is a hub only if it acks with a valid `Q` status. This works on any serial link, not only USB.
+
+`detect_order()` puts Arduino ports first, then the rest, each group by name. `detect()` returns the first hub as `(port, status)`, or `None`.
+
+Neither layer gives the hardware type: USB shows the board, not the breadboard or shield, and the `Q` reply carries no type. The type comes from the project's `hardware` key.
+
 ## Project file
 
 `hardware`, `hub`, `sockets` and `app`.
