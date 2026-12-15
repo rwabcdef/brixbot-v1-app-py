@@ -81,11 +81,15 @@ One JSON file holds both sides (see `examples/demo_project.json`):
   (run when the hub receives that message) and `appFunctions` binds **app**
   functions (run when the app receives it).
 * `app` uses the same format for the app's own components: `dial`,
-  `percentDial`, `switch`, `radio`, `button`, `led`, `display`, `log`, `timer`
+  `percentDial`, `switch`, `radio`, `button`, `indicator`, `display`, `log`, `timer`
   (commands and events in `brixbot_app/engine/specs.py`).
 * `percentDial` is a dial fixed at 0 - 100 %, e.g. for a motor's duty cycle
   (wire its `change` value to the motor's `setPercent`). It has the dial's
   commands and event; its only setting is the start `value`.
+* `indicator` is an on / off lamp in its `color` setting, for showing state the
+  app is told about (e.g. a hub button held down). Commands: `on`, `off`,
+  `set(on)`, `get`; it has no events. Older projects' app `led` is converted to
+  an indicator on load (a `flash` becomes `on`).
 * `radio` is a radio button group. Its `buttons` setting lists each button as a
   one-character value and its text, e.g. `F=forward, I=idle, R=reverse`; the
   group's value is the chosen button's char (`value` sets the one chosen at start,

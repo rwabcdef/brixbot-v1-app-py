@@ -53,14 +53,44 @@ def strip_for_hub(o):
 
 
 def migrate(data: dict) -> None:
-    """Bring an older project file up to date (in place). Schemas are now named by
-    "#name" (required); an older file's schema "#comment" becomes its name."""
+    """Bring an older project file up to date (in place).
+
+    - Schemas are now named by "#name" (required); an older file's schema
+      "#comment" becomes its name.
+    - The app "led" is now the "indicator" (on / off only). Its components and
+      the app commands on it are renamed; a flash becomes "on", and the bindings
+      of its flashComplete event go (an indicator has no events). Its getState
+      (4) is now get (4), true when on.
+    """
     for s in data.get("sockets") or []:
         if not isinstance(s, dict):
             continue
         for sc in s.get("schemas") or []:
             if isinstance(sc, dict) and not sc.get("#name") and isinstance(sc.get("#comment"), str):
                 sc["#name"] = sc.pop("#comment")
+
+    app = data.get("app")
+    if not isinstance(app, dict):
+        return
+    for c in app.get("components") or []:
+        if isinstance(c, dict) and c.get("type") == "led":
+            c["type"] = "indicator"
+            c.pop("events", None)
+    _migrate_led_commands(app.get("functions"))
+
+
+def _migrate_led_commands(o) -> None:
+    if isinstance(o, list):
+        for v in o:
+            _migrate_led_commands(v)
+    elif isinstance(o, dict):
+        if o.get("componentType") == "led":
+            o["componentType"] = "indicator"
+            if o.get("commandId") == 3:             # flash(on, off, count) -> on
+                o["commandId"] = 1
+                o.pop("inArgs", None)
+        for v in o.values():
+            _migrate_led_commands(v)
 
 
 def schema_name_errors(sockets: list) -> list[E.BuildError]:

@@ -18,8 +18,6 @@ from .runtime import Command, Component
 from .specs import ComponentSpec
 from .variable import BOOL, CHAR, UINT8, UINT16, Variable
 
-LED_PERIOD_MS = 250
-
 
 def now_ms() -> int:
     return int(time.monotonic() * 1000)
@@ -218,62 +216,35 @@ class ButtonModel(AppComponent):
         self.emit(2, [self.id_var(), Variable(UINT16, duration)])
 
 
-class LedModel(AppComponent):
-    """Same commands and timing as the hub's Led (250 ms periods)."""
+class IndicatorModel(AppComponent):
+    """An on / off lamp in its `color`. It has no events: it only shows state."""
 
     def __init__(self, spec, cid, cfg):
         super().__init__(spec, cid, cfg)
         self.color = str(self.init_arg("color", "#2ecc40"))
-        self.mode = 0          # 0 off, 1 on, 2 flashing
         self.lit = False
-        self._on_p = self._off_p = 1
-        self._num = 0
-        self._count = 0
-        self._next_ms = 0
 
     def execute(self, cmd: Command) -> int:
         cid = cmd.command_id
         if cid == 1:
-            self._set(1, True)
+            self._set(True)
         elif cid == 2:
-            self._set(0, False)
+            self._set(False)
         elif cid == 3:
-            self._on_p = max(1, cmd.in_int(0))
-            self._off_p = max(1, cmd.in_int(1))
-            self._num = cmd.in_int(2)
-            self._count = 0
-            self._set(2, True)
-            self._next_ms = now_ms() + self._on_p * LED_PERIOD_MS
+            self._set(cmd.in_int(0) != 0)
         elif cid == 4:
-            cmd.set_ret(self.mode, UINT8)
+            cmd.set_ret(self.lit, BOOL)
         else:
             return E.BAD_COMMAND
         return E.OK
 
-    def _set(self, mode: int, lit: bool) -> None:
-        self.mode, self.lit = mode, lit
-        self.notify()
-
-    def tick(self, now: int) -> None:
-        if self.mode != 2 or now < self._next_ms:
-            return
-        if self.lit:
-            self.lit = False
-            self._count += 1
-            self._next_ms = now + self._off_p * LED_PERIOD_MS
-            if self._num and self._count >= self._num:
-                self.mode = 0
-                self.notify()
-                self.emit(1)
-                return
-        else:
-            self.lit = True
-            self._next_ms = now + self._on_p * LED_PERIOD_MS
+    def _set(self, lit: bool) -> None:
+        self.lit = lit
         self.notify()
 
     def stop(self) -> None:
         super().stop()
-        self._set(0, False)
+        self._set(False)
 
 
 class DisplayModel(AppComponent):
@@ -365,7 +336,7 @@ MODELS = {
     "percentDial": PercentDialModel,
     "switch": SwitchModel,
     "button": ButtonModel,
-    "led": LedModel,
+    "indicator": IndicatorModel,
     "display": DisplayModel,
     "log": LogModel,
     "timer": TimerModel,

@@ -130,8 +130,8 @@ class ButtonView(_View):
         lay.addWidget(self.btn)
 
 
-class LedView(_View):
-    def __init__(self, model: M.LedModel):
+class IndicatorView(_View):
+    def __init__(self, model: M.IndicatorModel):
         super().__init__(model)
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -146,7 +146,7 @@ class LedView(_View):
     def refresh(self) -> None:
         # unlit: the theme's lamp colour (QLabel#lamp); lit: the model's colour on top
         self.lamp.setStyleSheet(f"background: {self.model.color};" if self.model.lit else "")
-        self.state.setText(("off", "on", "flashing")[self.model.mode])
+        self.state.setText("on" if self.model.lit else "off")
 
 
 class DisplayView(_View):
@@ -205,7 +205,7 @@ VIEWS = {
     "percentDial": PercentDialView,
     "switch": SwitchView,
     "button": ButtonView,
-    "led": LedView,
+    "indicator": IndicatorView,
     "display": DisplayView,
     "log": LogView,
     "timer": TimerView,

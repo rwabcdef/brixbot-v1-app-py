@@ -142,11 +142,11 @@ def test_button_press_release(app):
 
 def test_hub_messages_run_app_functions(app):
     prog, _, _ = app
-    led = comp(prog, "led", "A")
+    lamp = comp(prog, "indicator", "A")
     assert prog.handle_frame("BUTT0", "AP")
-    assert led.mode == 1
+    assert lamp.lit
     assert prog.handle_frame("BUTT0", "AR00350")
-    assert led.mode == 0
+    assert not lamp.lit
     assert comp(prog, "display", "T").text == "350"
     assert comp(prog, "log", "L").lines[-1].endswith("release A 350 mS")
 
@@ -159,23 +159,30 @@ def test_not_running_ignores_input():
     assert sent == [] and not prog.handle_frame("BUTT0", "AP")
 
 
-def test_led_flash_and_timer_tick():
-    from brixbot_app.engine.app_components import TimerModel, LedModel
+def test_indicator_and_timer_tick():
+    from brixbot_app.engine.app_components import IndicatorModel, TimerModel
     from brixbot_app.engine.runtime import Command
     from brixbot_app.engine.specs import APP_SPECS
+    from brixbot_app.engine.variable import BOOL, NONE
 
-    led = LedModel(APP_SPECS["led"], "X", {})
-    events = []
-    led.event_sink = lambda c, e, o: events.append(e)
-    led.start()
-    cmd = Command()
-    cmd.component, cmd.command_id = led, 3
-    cmd.in_args = [Variable(UINT8, 1), Variable(UINT8, 1), Variable(UINT8, 2)]
-    assert cmd.execute() == E.OK
-    t = led._next_ms
-    for i in range(6):
-        led.tick(t + i * 250)
-    assert events == [1] and led.mode == 0
+    lamp = IndicatorModel(APP_SPECS["indicator"], "X", {})
+    lamp.start()
+
+    def run(cid, *args):
+        cmd = Command()
+        cmd.component, cmd.command_id, cmd.in_args = lamp, cid, list(args)
+        cmd.ret_arg = Variable(NONE)
+        assert cmd.execute() == E.OK
+        return cmd.ret_arg.value
+    run(1)
+    assert lamp.lit and run(4) is True
+    run(3, Variable(BOOL, False))
+    assert not lamp.lit and run(4) is False
+    run(3, Variable(UINT8, 1))
+    assert lamp.lit
+    lamp.stop()
+    assert not lamp.lit                                     # off when the run stops
+    assert APP_SPECS["indicator"].events == ()              # it only shows state
 
     timer = TimerModel(APP_SPECS["timer"], "T", {"args": [{"key": "timeout_mS", "value": 100}]})
     fired = []
@@ -186,3 +193,31 @@ def test_led_flash_and_timer_tick():
     cmd.execute()
     timer.tick(timer._due)
     assert fired == ["T"] and not timer.active
+
+
+def test_migrate_app_led_to_indicator():
+    from brixbot_app.engine.project import migrate
+    data = {
+        "hub": {"components": [{"type": "led", "id": "A"}],
+                "functions": [{"id": 0, "operationBlock": [
+                    {"type": "command", "componentType": "led", "componentId": "A", "commandId": 3,
+                     "inArgs": [{"fixedVal": 1}, {"fixedVal": 1}, {"fixedVal": 3}]}]}]},
+        "sockets": [],
+        "app": {"components": [{"type": "led", "id": "A", "args": [{"key": "color", "value": "red"}],
+                                "events": [{"eventId": 1, "functions": [{"functionId": 1}]}]}],
+                "functions": [
+                    {"id": 0, "operationBlock": [
+                        {"type": "command", "componentType": "led", "componentId": "A", "commandId": 3,
+                         "inArgs": [{"fixedVal": 1}, {"fixedVal": 1}, {"fixedVal": 3}]},
+                        {"type": "command", "componentType": "led", "componentId": "A", "commandId": 2}]},
+                    {"id": 1, "operationBlock": []}]},
+    }
+    migrate(data)
+    assert data["app"]["components"] == [{"type": "indicator", "id": "A", "args": [{"key": "color", "value": "red"}]}]
+    assert data["app"]["functions"][0]["operationBlock"] == [
+        {"type": "command", "componentType": "indicator", "componentId": "A", "commandId": 1},   # flash -> on
+        {"type": "command", "componentType": "indicator", "componentId": "A", "commandId": 2}]
+    hub_cmd = data["hub"]["functions"][0]["operationBlock"][0]
+    assert data["hub"]["components"][0]["type"] == "led" and hub_cmd["componentType"] == "led"   # hub untouched
+    assert hub_cmd["commandId"] == 3 and len(hub_cmd["inArgs"]) == 3
+    assert Project(data).verify().ok

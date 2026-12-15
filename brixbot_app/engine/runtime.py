@@ -5,7 +5,7 @@ EventListener) plus the Program that ties them together.
 Differences from the hub, by design:
   * app components push their events (Qt is event driven) instead of being
     polled; Program.handle_event runs the bound functions at once,
-  * Program.tick(now_ms) drives time based components (led flashing, timers).
+  * Program.tick(now_ms) drives time based components (timers).
 """
 
 from __future__ import annotations

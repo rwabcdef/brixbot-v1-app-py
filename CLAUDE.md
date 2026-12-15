@@ -56,7 +56,7 @@ Pump the Qt events until `busy` is false after each step.
 | `engine/builder.py` | Port of `Brix_ConfigBuilder.cpp`, with the same passes, error codes, sections and indices. |
 | `engine/runtime.py` | Command, Statement, Condition, Function, FunctionBinding and Program. |
 | `engine/variable.py`, `engine/sockets.py` | Typed values and the payload codec, matching the firmware exactly. |
-| `engine/app_components.py` | App component models: dial, percent dial, switch, radio, button, led, display, log and timer. |
+| `engine/app_components.py` | App component models: dial, percent dial, switch, radio, button, indicator (an on / off lamp), display, log and timer. |
 | `engine/project.py` | Project file: load and save, `generate()` (the hub string) and `verify()`. |
 | `engine/hardware.py`, `brixbot_app/hardware/*.json` | The hub's available components: one file per hardware type (breadboard `brixbot-uno-r4-v1`, shield `brixbot-uno-r4-shield-v1`), listing each type's slots (pins) in the hub's pin-table order. A pin listed under several types is shared between them. `hub_layout()` writes each pinned component's pin into the hub key `pin`. |
 | `brixbot_app/editor/` | No Qt. `document.py` is the project with undo / redo and a dirty flag; every change goes through `Document.apply()`. `templates.py` makes new items with free ids. `controls.py` connects a socket schema to a component command (it makes a `#control` function and the binding) and finds those connections. `refs.py` finds and renames users of functions, components, sockets and globals, and renders pseudo code. |
@@ -101,7 +101,7 @@ Neither layer gives the hardware type: USB shows the board, not the breadboard o
 - `hub` and `app` each hold `globals`, `components` and `functions`, in the hub's config format; the format is documented in `../hub/brixbot_hub/Brix_ConfigBuilder.hpp`.
 - In each socket schema, `functions` binds **hub** functions (run when the hub receives that schema) and `appFunctions` binds **app** functions.
 - Keys starting with `#` are comments, and `#name` is used as a label.
-- Every socket schema needs a `#name` (an app rule; verify reports a missing one). `Project.load` migrates older files, where a schema's `#comment` becomes its `#name`.
+- Every socket schema needs a `#name` (an app rule; verify reports a missing one). `Project.load` migrates older files: a schema's `#comment` becomes its `#name`, and the app `led` becomes the `indicator`.
 - A hub component's `hwSlot` (app only) is its slot index within its type in the hardware file. Components without one take the first free slots, in file order.
 - `generate()` builds the hub string from `hub` plus `sockets`. It sets each pinned hub component's `pin`, strips comments, app-only keys (`appFunctions`, `hwSlot`), nulls and empty arrays, and the hub takes at most 6143 chars. Verify maps component error indices back to the project's own list.
 

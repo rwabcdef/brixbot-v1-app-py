@@ -102,7 +102,7 @@ def test_build_a_project_from_new(win, qapp):
 
     win.add_component("hub", "led")                     # led A
     win.add_component("app", "button")                  # button A
-    win.add_component("app", "led")                     # led A (app indicator)
+    win.add_component("app", "indicator")               # indicator A
 
     # socket LEDS0: payload <state:uint8>, one schema, hub runs function 0
     win.add_socket()
@@ -143,7 +143,7 @@ def test_build_a_project_from_new(win, qapp):
     win.add_function("app", "basic")
     ed = win.panel.editor
     ed.body.w.add_item({"type": "message", "protocol": "LEDS0", "schema": 0, "args": [{"fixedVal": 1}]})
-    ed.body.w.add_item({"type": "command", "componentType": "led", "componentId": "A", "commandId": 1})
+    ed.body.w.add_item({"type": "command", "componentType": "indicator", "componentId": "A", "commandId": 1})
     win.panel.apply()
     win.select(("app", "components", 0))
     _, _, press = win.panel.editor._event_edits[0]
@@ -154,11 +154,11 @@ def test_build_a_project_from_new(win, qapp):
     hub = json.loads(win.project.generate())
     assert hub["sockets"][0]["schemas"][0]["functions"][0]["functionId"] == "0"
 
-    # the app side runs: pressing the button lights the app led (no hub: the message is dropped)
+    # the app side runs: pressing the button lights the indicator (no hub: the message is dropped)
     win.action_run()
     win.app_program.resolve("button", "A").user_press()
     qapp.processEvents()
-    assert win.app_program.resolve("led", "A").lit
+    assert win.app_program.resolve("indicator", "A").lit
     win.action_stop()
 
 

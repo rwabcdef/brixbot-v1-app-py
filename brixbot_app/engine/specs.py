@@ -139,7 +139,17 @@ APP_SPECS: dict[str, ComponentSpec] = {
          EventSpec(2, "release", (CHAR, UINT16), ("id", "duration_mS"))),
         ("text",),
     ),
-    "led": ComponentSpec("led", _LED_COMMANDS, _LED_EVENTS, ("color",)),
+    # an on / off lamp, e.g. to show hub state the app is told about (was the
+    # app "led"; project.migrate() converts older files)
+    "indicator": ComponentSpec(
+        "indicator",
+        (CommandSpec(1, "on"),
+         CommandSpec(2, "off"),
+         CommandSpec(3, "set", 1, in_names=("on",), in_types=(BOOL,)),
+         CommandSpec(4, "get", ret_type=BOOL)),
+        (),
+        ("color",),
+    ),
     "display": ComponentSpec(
         "display",
         (CommandSpec(1, "setValue", 1, in_names=("value",)),
