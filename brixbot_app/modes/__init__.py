@@ -6,9 +6,10 @@ from .base import (
     DEFAULT_MODE, GENERATED_KEY, MODE_KEY, Mode, adopt_generated, is_empty, is_generated, remove_generated,
 )
 from .builder import BuilderMode
+from .code import CodeMode
 from .toy import ToyMode
 
-MODES: dict[str, Mode] = {m.name: m for m in (ToyMode(), BuilderMode())}
+MODES: dict[str, Mode] = {m.name: m for m in (ToyMode(), BuilderMode(), CodeMode())}
 
 
 def mode_of(data: dict) -> Mode:

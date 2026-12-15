@@ -297,6 +297,10 @@ class Program:
         self.sender: Sender | None = None
         self.on_error: Callable[[str], None] | None = None
         self.running = False
+        # Code mode (code_runtime.py) listens here: every component event, and every
+        # received payload once its schema matched (after the schema's bindings ran)
+        self.event_hook: Callable[[Component, int, list[Variable]], None] | None = None
+        self.frame_hook: Callable[[str, int, list[Variable]], None] | None = None
 
     def resolve(self, type_name: str, cid: str) -> Component | None:
         for c in self.components:
@@ -327,6 +331,8 @@ class Program:
         idx = self.components.index(component)
         for b in self.handlers.get((idx, event_id), ()):
             self._report(b.invoke(outs), f"{component.name} event {event_id} -> {b.function.name}")
+        if self.event_hook is not None:
+            self.event_hook(component, event_id, outs)
 
     def handle_frame(self, protocol: str, data: str) -> bool:
         """A received payload for a socket. True if a schema matched."""
@@ -342,6 +348,8 @@ class Program:
         si, fields = m
         for b in sock.schemas[si].bindings:
             self._report(b.invoke(fields), f"{protocol} schema {si} -> {b.function.name}")
+        if self.frame_hook is not None:
+            self.frame_hook(protocol, si, fields)
         return True
 
     def send_message(self, sock: SocketDef, si: int, args: list[Variable]) -> int:

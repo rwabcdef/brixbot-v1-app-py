@@ -16,7 +16,7 @@ dev = ["pytest>=8"]
 brixbot = "brixbot_app.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["brixbot_app*"]
+include = ["brixbot_app*", "brixbot"]
 
 [tool.setuptools.package-data]
 "brixbot_app.hardware" = ["*.json"]

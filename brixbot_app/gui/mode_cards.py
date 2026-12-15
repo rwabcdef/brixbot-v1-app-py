@@ -62,7 +62,24 @@ def _toy_card(window, card: Card, side: str, comp: dict) -> None:
     card.add_widget(row)
 
 
-CARD_HOOKS: dict[str, Callable] = {"toy": _toy_card}
+def _code_card(window, card: Card, side: str, comp: dict) -> None:
+    """The component's name in code, and (hub) what the program uses of it."""
+    from ..modes import code as C
+    name = C.comp_name(comp)
+    card.add_row(f"self.{side}.{name}")
+    if side != "hub":
+        return
+    uses = C.description(window.doc.data).get("uses") or {}
+    key = [str(comp.get("type")), str(comp.get("id"))]
+    calls = [C.snake(u[2]) for u in uses.get("commands") or [] if u[:2] == key]
+    handles = [C.snake(u[2]) for u in uses.get("events") or [] if u[:2] == key]
+    if calls:
+        card.add_row("code calls " + ", ".join(calls))
+    if handles:
+        card.add_row("code handles " + ", ".join(handles))
+
+
+CARD_HOOKS: dict[str, Callable] = {"toy": _toy_card, "code": _code_card}
 
 
 def decorate(mode: Mode, window, card: Card, side: str, comp: dict) -> None:

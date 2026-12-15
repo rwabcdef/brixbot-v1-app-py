@@ -41,6 +41,7 @@ from ..engine.hardware import SLOT_KEY, Hardware, Slot, assign_slots, free_slots
 from ..engine.specs import APP_SPECS, HUB_LIMITS, HUB_SPECS, HUB_UNSUPPORTED, SIDE_APP, SIDE_HUB
 from ..modes import MODES, Mode, can_switch, is_generated, mode_of, switch_mode
 from . import mode_cards
+from .code_panel import CodeController
 from ..serlink import Frame, Link
 from . import logo, theme
 from .app_widgets import make_view
@@ -222,6 +223,7 @@ class MainWindow(QMainWindow):
         rl.addWidget(self.chk_dashboard)
         rl.addWidget(self.btn_view)
         top.addWidget(run)
+        self._top = top                         # Code mode adds its box after Run
         top.addStretch(1)
         self.logo_label = QLabel()
         self.logo_label.setToolTip("BrixBot")
@@ -288,6 +290,8 @@ class MainWindow(QMainWindow):
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.dock)
         self.resizeDocks([self.dock], [470], Qt.Orientation.Horizontal)
         self.menu_view.addAction(self.dock.toggleViewAction())
+        self.code = CodeController(self)
+        self._top.insertWidget(3, self.code.box)
 
         self.status = self.statusBar()
         self.verify_label = QLabel()
@@ -477,6 +481,8 @@ class MainWindow(QMainWindow):
         self.act_undo.setText(f"&Undo {self.doc.undo_label()}".rstrip())
         self.act_redo.setText(f"&Redo {self.doc.redo_label()}".rstrip())
         self.panel.set_read_only(running or self._selected_generated())
+        if hasattr(self, "code"):
+            self.code.refresh()
         self._update_hw_title()
 
     def _set_busy(self, busy: bool, msg: str = "") -> None:
@@ -513,6 +519,8 @@ class MainWindow(QMainWindow):
         """After any change (edit, undo, open): rebuild the app side, the columns, verify."""
         if hasattr(self, "mode_actions"):
             self._apply_mode()
+        if hasattr(self, "code"):
+            self.code.refresh()
         if not self.running:
             self._rebuild_app()
         self._live_verify()
@@ -1143,7 +1151,7 @@ class MainWindow(QMainWindow):
                 if not isinstance(sc, dict):
                     continue
                 hub_rx = bool(sc.get("functions"))
-                app_rx = bool(sc.get("appFunctions"))
+                app_rx = bool(sc.get("appFunctions")) or (bool(sc.get("#code")) and not hub_rx)  # Code mode: the program
                 arrow = "app → hub" if hub_rx and not app_rx else ("hub → app" if app_rx and not hub_rx else "↔")
                 consts = html.escape("".join(str(c.get("value")) for c in sc.get("constantArgs") or []
                                              if isinstance(c, dict)))
@@ -1315,12 +1323,19 @@ class MainWindow(QMainWindow):
     # ================================================================ run
     def action_run(self) -> None:
         self._apply_pending()
+        code = self.code.active
+        if code and not self.code.prepare():        # rescans the program (may rebuild the app side)
+            return
         if self.app_program is None:
             self.log("the app side has errors - fix them before running", "error")
+            return
+        if code and not self.code.load(self.app_program):
             return
 
         def start_app(_=None):
             self.app_program.start()
+            if code:
+                self.code.begin(now_ms())
             self._enable_views(True)
             self.log("running", "ok")
             self._update_buttons()
@@ -1338,6 +1353,7 @@ class MainWindow(QMainWindow):
 
             def failed(exc):
                 self.log(f"hub would not start: {exc}", "error")
+                self.code.stop()
                 self.app_program.stop()
                 self.show_dashboard(False)
                 self._enable_views(False)
@@ -1349,6 +1365,7 @@ class MainWindow(QMainWindow):
             start_app()
 
     def action_stop(self) -> None:
+        self.code.stop()
         if self.app_program is not None:
             self.app_program.stop()
         self.show_dashboard(False)
@@ -1410,6 +1427,7 @@ class MainWindow(QMainWindow):
     def _tick(self) -> None:
         if self.app_program is not None:
             self.app_program.tick(now_ms())
+        self.code.tick(now_ms())
 
     def closeEvent(self, event) -> None:      # noqa: N802 (Qt name)
         if not self._confirm_discard("Exit"):

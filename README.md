@@ -103,6 +103,27 @@ and hub leds and motors, then pick in each app control's card which hub
 component it drives (a switch or button: a led; a percent dial: a motor). The
 app makes the socket and the functions itself, out of sight. Switching a Toy
 project to Builder keeps all of that, as ordinary items you can edit.
+**Code** is for programmers: you add components in the columns as usual, and
+write what they do in Python. Save the project, then **Generate code** writes
+`<project>.py` beside it with an empty handler for every event:
+
+```python
+from brixbot import Program
+
+class Robot(Program):
+    def on_app_percentDialA_change(self, value):    # app dial A moved
+        self.hub.motorA.set_percent(value)
+        self.hub.motorA.set_direction("F" if value else "I")
+
+    def on_hub_buttonA_press(self):                 # hub button A pressed
+        self.app.indicatorA.on()
+```
+
+Edit it in the app (**Edit**) or in your own IDE (**Open in IDE**); the app
+picks up changes when the file is saved, and makes the hub config the program
+needs (Load sends it). Handlers run inside the app: keep them short, and use
+`self.after(ms, fn)` / `self.every(ms, fn)` for anything later or repeated.
+Hub commands can't return values yet.
 
 **Generate** builds the hub string from `hub` + `sockets`, dropping comments,
 `appFunctions`, nulls and empty arrays. The hub accepts at most 6143 chars.
