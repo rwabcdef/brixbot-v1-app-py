@@ -40,7 +40,7 @@ from ..engine.runtime import Program
 from ..engine.hardware import SLOT_KEY, Hardware, Slot, assign_slots, free_slots, load_hardware, slot_key
 from ..engine.specs import APP_SPECS, HUB_LIMITS, HUB_SPECS, HUB_UNSUPPORTED, SIDE_APP, SIDE_HUB
 from ..serlink import Frame, Link
-from . import theme
+from . import logo, theme
 from .app_widgets import make_view
 from .bridge import Bridge
 from .cards import Card, Column
@@ -93,6 +93,7 @@ class MainWindow(QMainWindow):
         self._build_menu()
         self._build_ui()
         self._build_theme_menu()
+        self._build_help_menu()
         self._attach(self.doc)
         if project_path:
             self.open_project(project_path)
@@ -152,6 +153,27 @@ class MainWindow(QMainWindow):
         h.addAction(dis)
         self.menu_view = self.menuBar().addMenu("&View")
 
+    def _build_help_menu(self) -> None:
+        """Added after the View menu is filled, so Help is last on the menu bar."""
+        hm = self.menuBar().addMenu("&Help")
+        about = QAction("&About BrixBot", self)
+        about.triggered.connect(self.action_about)
+        hm.addAction(about)
+
+    def action_about(self) -> None:
+        box = QMessageBox(self)
+        box.setWindowTitle("About BrixBot")
+        box.setIconPixmap(logo.pixmap(160, logo.colour_for(theme.current().name), self.devicePixelRatioF()))
+        box.setText("<b>BrixBot</b>")
+        box.setInformativeText("Build a BrixBot project, load it into the hub and run it.")
+        box.exec()
+
+    def _update_logo(self) -> None:
+        """The toolbar logo takes the theme's text colour; at 48 px the name can't be read,
+        so it is the version without it."""
+        self.logo_label.setPixmap(logo.pixmap(48, logo.colour_for(theme.current().name), self.devicePixelRatioF(),
+                                              name=False))
+
     def _build_ui(self) -> None:
         central = QWidget()
         root = QVBoxLayout(central)
@@ -196,6 +218,10 @@ class MainWindow(QMainWindow):
         rl.addWidget(self.btn_view)
         top.addWidget(run)
         top.addStretch(1)
+        self.logo_label = QLabel()
+        self.logo_label.setToolTip("BrixBot")
+        self._update_logo()
+        top.addWidget(self.logo_label, 0, Qt.AlignmentFlag.AlignVCenter)
         root.addLayout(top)
 
         split = QSplitter(Qt.Orientation.Vertical)
@@ -304,6 +330,7 @@ class MainWindow(QMainWindow):
         theme.save(t.name)
         for n, a in self.theme_actions.items():
             a.setChecked(n == t.name)
+        self._update_logo()
 
     def _fill_hub_component_menu(self, menu: QMenu) -> None:
         """One entry per hardware slot ("led D3"); used slots greyed out."""
@@ -1101,15 +1128,15 @@ class MainWindow(QMainWindow):
         self.link.close()
 
         def done(found):
-            if not found:
+            if found is None:
                 self.log("no BrixBot hub found on any serial port", "warn")
                 self._update_buttons()
                 return
-            for port, st in found:
-                self.log(f"found hub on {port}: {st.describe()}", "ok")
-            self.connect_port(found[0][0])
+            port, st = found
+            self.log(f"found hub on {port}: {st.describe()}", "ok")
+            self.connect_port(port)
 
-        self._background("Detecting hubs...", hubio.detect, done)
+        self._background("Detecting hub...", hubio.detect, done)
 
     def action_status(self) -> None:
         if not self.link.is_open:

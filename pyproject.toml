@@ -20,6 +20,7 @@ include = ["brixbot_app*"]
 
 [tool.setuptools.package-data]
 "brixbot_app.hardware" = ["*.json"]
+"brixbot_app.resources" = ["*.svg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

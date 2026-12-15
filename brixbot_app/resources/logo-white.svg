@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 232" width="200" height="232">
+  <title>BrixBot</title>
+  <!--
+    BrixBot logo: one colour on a transparent background.
+    The face and the 7-segment "brixbot" on the body are cut out (masked) so whatever is behind the logo shows through.
+    To recolour, change the fill / stroke on the "ink" group only.
+  -->
+  <defs>
+    <mask id="cutouts">
+      <rect x="0" y="0" width="200" height="232" fill="#fff"/>
+      <ellipse cx="87" cy="78" rx="5.5" ry="7" fill="#000"/>
+      <ellipse cx="113" cy="78" rx="5.5" ry="7" fill="#000"/>
+      <path d="M89 91 Q100 101 111 91" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+      <!-- "brixbot" in italic 7-segment letters (made by a script: hexagon-ended segments, skewed 10 degrees; x is two diagonals, i has a dot) -->
+      <g fill="#000" transform="translate(100 148) skewX(-10) translate(-100 -148)">
+        <polygon points="63.90,148.90 62.40,150.40 62.40,157.60 63.90,159.10 65.40,157.60 65.40,150.40"/>
+        <polygon points="55.30,160.00 56.80,161.50 61.50,161.50 63.00,160.00 61.50,158.50 56.80,158.50"/>
+        <polygon points="54.40,148.90 52.90,150.40 52.90,157.60 54.40,159.10 55.90,157.60 55.90,150.40"/>
+        <polygon points="54.40,136.90 52.90,138.40 52.90,145.60 54.40,147.10 55.90,145.60 55.90,138.40"/>
+        <polygon points="55.30,148.00 56.80,149.50 61.50,149.50 63.00,148.00 61.50,146.50 56.80,146.50"/>
+        <polygon points="70.10,148.90 68.60,150.40 68.60,157.60 70.10,159.10 71.60,157.60 71.60,150.40"/>
+        <polygon points="71.00,148.00 72.50,149.50 77.20,149.50 78.70,148.00 77.20,146.50 72.50,146.50"/>
+        <polygon points="85.80,148.90 84.30,150.40 84.30,157.60 85.80,159.10 87.30,157.60 87.30,150.40"/>
+        <polygon points="84.30,141.40 87.30,141.40 87.30,144.40 84.30,144.40"/>
+        <polygon points="92.00,158.40 94.12,158.48 101.42,151.72 101.50,149.60 99.38,149.52 92.08,156.28"/>
+        <polygon points="92.00,149.60 92.08,151.72 99.38,158.48 101.50,158.40 101.42,156.28 94.12,149.52"/>
+        <polygon points="117.20,148.90 115.70,150.40 115.70,157.60 117.20,159.10 118.70,157.60 118.70,150.40"/>
+        <polygon points="108.60,160.00 110.10,161.50 114.80,161.50 116.30,160.00 114.80,158.50 110.10,158.50"/>
+        <polygon points="107.70,148.90 106.20,150.40 106.20,157.60 107.70,159.10 109.20,157.60 109.20,150.40"/>
+        <polygon points="107.70,136.90 106.20,138.40 106.20,145.60 107.70,147.10 109.20,145.60 109.20,138.40"/>
+        <polygon points="108.60,148.00 110.10,149.50 114.80,149.50 116.30,148.00 114.80,146.50 110.10,146.50"/>
+        <polygon points="132.90,148.90 131.40,150.40 131.40,157.60 132.90,159.10 134.40,157.60 134.40,150.40"/>
+        <polygon points="124.30,160.00 125.80,161.50 130.50,161.50 132.00,160.00 130.50,158.50 125.80,158.50"/>
+        <polygon points="123.40,148.90 121.90,150.40 121.90,157.60 123.40,159.10 124.90,157.60 124.90,150.40"/>
+        <polygon points="124.30,148.00 125.80,149.50 130.50,149.50 132.00,148.00 130.50,146.50 125.80,146.50"/>
+        <polygon points="140.00,160.00 141.50,161.50 146.20,161.50 147.70,160.00 146.20,158.50 141.50,158.50"/>
+        <polygon points="139.10,148.90 137.60,150.40 137.60,157.60 139.10,159.10 140.60,157.60 140.60,150.40"/>
+        <polygon points="139.10,136.90 137.60,138.40 137.60,145.60 139.10,147.10 140.60,145.60 140.60,138.40"/>
+        <polygon points="140.00,148.00 141.50,149.50 146.20,149.50 147.70,148.00 146.20,146.50 141.50,146.50"/>
+      </g>
+    </mask>
+  </defs>
+
+  <g id="ink" fill="#fff" stroke="#fff">
+    <!-- Z antenna with a ball on top -->
+    <polyline points="100,48 100,40 113,31 89,22 101,13" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="101" cy="11" r="6" stroke="none"/>
+
+    <!-- head: minifig-style, stud on top, face masked out -->
+    <g stroke="none">
+      <rect x="88" y="44" width="24" height="10" rx="2"/>
+      <rect x="66" y="52" width="68" height="56" rx="16" mask="url(#cutouts)"/>
+      <rect x="90" y="106" width="20" height="10"/>
+    </g>
+
+    <!-- body: side view of a 2x4 brick, "brixbot" masked out; the head hides the middle studs -->
+    <g stroke="none">
+      <rect x="49" y="110" width="20" height="10" rx="2"/>
+      <rect x="131" y="110" width="20" height="10" rx="2"/>
+      <rect x="40" y="118" width="120" height="60" rx="4" mask="url(#cutouts)"/>
+
+      <!-- arms: 1x2 plates either side -->
+      <rect x="22" y="124" width="13" height="38" rx="3"/>
+      <rect x="165" y="124" width="13" height="38" rx="3"/>
+
+      <!-- legs: two 1x1 bricks -->
+      <rect x="54" y="183" width="38" height="44" rx="4"/>
+      <rect x="108" y="183" width="38" height="44" rx="4"/>
+    </g>
+  </g>
+</svg>

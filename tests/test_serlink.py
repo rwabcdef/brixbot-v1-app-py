@@ -112,3 +112,40 @@ def test_send_rejects_bad_payload():
         link.send("LED00", "x" * 65)
     with pytest.raises(ValueError):
         link.send("LED0", "x")
+
+
+def test_board_name_from_usb_ids():
+    from brixbot_app.hubio import board_name
+    assert board_name(0x2341, 0x0069) == "Arduino UNO R4 Minima"
+    assert board_name(0x2341, 0x1002) == "Arduino UNO R4 WiFi"
+    assert board_name(0x2341, 0x7777) == "Arduino board (2341:7777)"
+    assert board_name(0x0403, 0x6001) is None      # FTDI: not an Arduino ID
+    assert board_name(None, None) is None          # not a USB port
+
+
+def test_detect_probes_arduino_ports_first_and_stops_at_first_hub(monkeypatch):
+    from types import SimpleNamespace
+    from serial.tools import list_ports as lp
+    from brixbot_app import hubio
+
+    ports = [SimpleNamespace(device="COM3", vid=None, pid=None),
+             SimpleNamespace(device="COM5", vid=0x0403, pid=0x6001),
+             SimpleNamespace(device="COM9", vid=0x2341, pid=0x1002),
+             SimpleNamespace(device="COM7", vid=0x2341, pid=0x0069)]
+    monkeypatch.setattr(lp, "comports", lambda: ports)
+    assert hubio.detect_order() == ["COM7", "COM9", "COM3", "COM5"]
+
+    probed = []
+    status = hubio.HubStatus.parse("QCK000-000039483812")
+
+    def fake_probe(port):
+        probed.append(port)
+        return status if port in ("COM9", "COM5") else None
+    monkeypatch.setattr(hubio, "probe", fake_probe)
+    assert hubio.detect() == ("COM9", status)
+    assert probed == ["COM7", "COM9"]          # stopped at the first hub
+
+    probed.clear()
+    monkeypatch.setattr(hubio, "probe", lambda port: probed.append(port))
+    assert hubio.detect() is None
+    assert probed == ["COM7", "COM9", "COM3", "COM5"]   # but still tries every port

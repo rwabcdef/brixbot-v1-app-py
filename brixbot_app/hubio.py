@@ -151,10 +151,40 @@ def stop(link: Link) -> None:
         replies.wait("S", REPLY_TIMEOUT_S)
 
 
+# USB VID:PID -> board name, as in the Arduino cores' boards.txt. The
+# bootloader IDs are the ones a board shows while it is being flashed.
+ARDUINO_VID = 0x2341
+USB_BOARDS: dict[tuple[int, int], str] = {
+    (0x2341, 0x0069): "Arduino UNO R4 Minima",
+    (0x2341, 0x0369): "Arduino UNO R4 Minima (bootloader)",
+    (0x2341, 0x1002): "Arduino UNO R4 WiFi",
+    (0x2341, 0x006D): "Arduino UNO R4 WiFi (bootloader)",
+    (0x2341, 0x0043): "Arduino UNO R3",
+    (0x2341, 0x0001): "Arduino UNO",
+    (0x2A03, 0x0043): "Arduino UNO R3",
+    (0x2341, 0x0042): "Arduino Mega 2560 R3",
+    (0x2341, 0x0010): "Arduino Mega 2560",
+    (0x2341, 0x8036): "Arduino Leonardo",
+    (0x2341, 0x0058): "Arduino Nano Every",
+}
+
+
+def board_name(vid: int | None, pid: int | None) -> str | None:
+    """The board a USB VID:PID belongs to, or None if not an Arduino ID."""
+    if vid is None or pid is None:
+        return None
+    name = USB_BOARDS.get((vid, pid))
+    if name is None and vid == ARDUINO_VID:
+        name = f"Arduino board ({vid:04X}:{pid:04X})"
+    return name
+
+
 def list_ports() -> list[tuple[str, str]]:
-    """(device, description) of every serial port."""
+    """(device, description) of every serial port. An Arduino's description
+    is its board name, found from the port's USB VID:PID."""
     from serial.tools import list_ports as lp
-    return [(p.device, p.description or "") for p in sorted(lp.comports(), key=lambda p: p.device)]
+    return [(p.device, board_name(p.vid, p.pid) or p.description or "")
+            for p in sorted(lp.comports(), key=lambda p: p.device)]
 
 
 def probe(port: str, settle_s: float = 0.3) -> HubStatus | None:
@@ -173,11 +203,18 @@ def probe(port: str, settle_s: float = 0.3) -> HubStatus | None:
         link.close()
 
 
-def detect(ports: list[str] | None = None) -> list[tuple[str, HubStatus]]:
-    """Every port answering as a BrixBot hub."""
-    found = []
-    for port in ports if ports is not None else [p for p, _ in list_ports()]:
+def detect_order() -> list[str]:
+    """Every serial port, Arduino boards (by USB VID:PID) first, each group by name."""
+    from serial.tools import list_ports as lp
+    ports = sorted(lp.comports(), key=lambda p: (board_name(p.vid, p.pid) is None, p.device))
+    return [p.device for p in ports]
+
+
+def detect(ports: list[str] | None = None) -> tuple[str, HubStatus] | None:
+    """The first port answering as a BrixBot hub, or None. Probes the ports
+    in detect_order() unless given, and stops at the first hub."""
+    for port in ports if ports is not None else detect_order():
         st = probe(port)
         if st is not None:
-            found.append((port, st))
-    return found
+            return port, st
+    return None

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 232" width="200" height="232">
+  <title>BrixBot</title>
+  <!--
+    BrixBot logo: one colour on a transparent background.
+    Version without the name. The face is cut out (masked) so whatever is behind the logo shows through.
+    To recolour, change the fill / stroke on the "ink" group only.
+  -->
+  <defs>
+    <mask id="cutouts">
+      <rect x="0" y="0" width="200" height="232" fill="#fff"/>
+      <ellipse cx="87" cy="78" rx="5.5" ry="7" fill="#000"/>
+      <ellipse cx="113" cy="78" rx="5.5" ry="7" fill="#000"/>
+      <path d="M89 91 Q100 101 111 91" fill="none" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+    </mask>
+  </defs>
+
+  <g id="ink" fill="#fff" stroke="#fff">
+    <!-- Z antenna with a ball on top -->
+    <polyline points="100,48 100,40 113,31 89,22 101,13" fill="none" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="101" cy="11" r="6" stroke="none"/>
+
+    <!-- head: minifig-style, stud on top, face masked out -->
+    <g stroke="none">
+      <rect x="88" y="44" width="24" height="10" rx="2"/>
+      <rect x="66" y="52" width="68" height="56" rx="16" mask="url(#cutouts)"/>
+      <rect x="90" y="106" width="20" height="10"/>
+    </g>
+
+    <!-- body: side view of a 2x4 brick; the head hides the middle studs -->
+    <g stroke="none">
+      <rect x="49" y="110" width="20" height="10" rx="2"/>
+      <rect x="131" y="110" width="20" height="10" rx="2"/>
+      <rect x="40" y="118" width="120" height="60" rx="4"/>
+
+      <!-- arms: 1x2 plates either side -->
+      <rect x="22" y="124" width="13" height="38" rx="3"/>
+      <rect x="165" y="124" width="13" height="38" rx="3"/>
+
+      <!-- legs: two 1x1 bricks -->
+      <rect x="54" y="183" width="38" height="44" rx="4"/>
+      <rect x="108" y="183" width="38" height="44" rx="4"/>
+    </g>
+  </g>
+</svg>
