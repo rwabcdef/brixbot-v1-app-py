@@ -94,6 +94,18 @@ class DialModel(AppComponent):
         self.emit(1, [self.id_var(), Variable(UINT8, self.value & 0xFF)])
 
 
+class PercentDialModel(DialModel):
+    """A dial fixed at 0 - 100 (%), e.g. for a motor's duty cycle. Only its
+    start value is a setting; min / max args, if any, are ignored."""
+
+    MIN, MAX = 0, 100
+
+    def __init__(self, spec, cid, cfg):
+        AppComponent.__init__(self, spec, cid, cfg)
+        self.min, self.max = self.MIN, self.MAX
+        self.value = max(self.min, min(self.max, int_arg(self, "value", self.min)))
+
+
 class SwitchModel(AppComponent):
     def __init__(self, spec, cid, cfg):
         super().__init__(spec, cid, cfg)
@@ -350,6 +362,7 @@ class TimerModel(AppComponent):
 
 MODELS = {
     "dial": DialModel,
+    "percentDial": PercentDialModel,
     "switch": SwitchModel,
     "button": ButtonModel,
     "led": LedModel,

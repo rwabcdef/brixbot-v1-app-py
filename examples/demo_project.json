@@ -1,5 +1,5 @@
 {
-  "#comment": "BrixBot demo project: hub (2 leds, button, timer) + app (dial, switch, button, indicator, display, log).",
+  "#comment": "BrixBot demo project: hub (2 leds, button, timer) + app (dial, percent dial, switch, button, indicator, display, log).",
   "hardware": "brixbot-uno-r4-v1",
   "hub": {
     "globals": [
@@ -609,6 +609,17 @@
                 ]
               }
             ]
+          }
+        ]
+      },
+      {
+        "type": "percentDial",
+        "id": "A",
+        "#name": "percent dial A - motor duty cycle",
+        "args": [
+          {
+            "key": "value",
+            "value": 25
           }
         ]
       },

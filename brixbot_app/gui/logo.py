@@ -12,17 +12,26 @@ one colour on a transparent background with the face cut out, so:
 Each colour comes with and without the 7-segment "brixbot" on the body. The
 name can't be read below about 128 px, so small uses (the toolbar logo, the
 icon) take the version without it.
+
+The wordmark above the main window's buttons (`Wordmark`) is that same
+italic 7-segment "brixbot", read out of the logo SVG and painted on its own.
 """
 
 from __future__ import annotations
 
+import math
+import re
 import sys
+import xml.etree.ElementTree as ET
+from functools import lru_cache
 from pathlib import Path
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPixmap
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap, QPolygonF
 from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QWidget
 
+_SVG = "{http://www.w3.org/2000/svg}"
 RESOURCES = Path(__file__).resolve().parents[1] / "resources"
 BLACK = "black"
 WHITE = "white"
@@ -74,6 +83,51 @@ def app_icon() -> QIcon:
         w = h * vb.width() / vb.height()
         icon.addPixmap(_render(WHITE, s, s, QRectF((s - w) / 2, (s - h) / 2, w, h), ICON_TILE, name=False))
     return icon
+
+
+@lru_cache(maxsize=1)
+def wordmark_polygons() -> tuple[tuple[tuple[float, float], ...], ...]:
+    """The 7-segment "brixbot" from the logo SVG, already skewed (italic) and
+    moved so its bounding box starts at (0, 0), in SVG units."""
+    root = ET.parse(svg_path(BLACK)).getroot()
+    group = next(g for g in root.iter(f"{_SVG}g") if "skewX" in g.get("transform", ""))
+    m = re.search(r"translate\(([-\d.]+) ([-\d.]+)\) skewX\(([-\d.]+)\)", group.get("transform"))
+    cy, k = float(m.group(2)), math.tan(math.radians(float(m.group(3))))
+    polys = []
+    for poly in group.iter(f"{_SVG}polygon"):
+        nums = [float(n) for n in poly.get("points").replace(",", " ").split()]
+        polys.append([(x + k * (y - cy), y) for x, y in zip(nums[::2], nums[1::2])])
+    x0 = min(x for p in polys for x, _ in p)
+    y0 = min(y for p in polys for _, y in p)
+    return tuple(tuple((x - x0, y - y0) for x, y in p) for p in polys)
+
+
+def wordmark_size() -> tuple[float, float]:
+    pts = [pt for p in wordmark_polygons() for pt in p]
+    return max(x for x, _ in pts), max(y for _, y in pts)
+
+
+class Wordmark(QWidget):
+    """The italic 7-segment "brixbot", `height` px high, in the widget's text
+    colour, so it follows the theme's stylesheet without any colour of its own."""
+
+    def __init__(self, height: int = 14, parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName("wordmark")
+        w, h = wordmark_size()
+        self._scale = height / h
+        self.setFixedSize(math.ceil(w * self._scale) + 1, height + 1)
+        self.setToolTip("BrixBot")
+
+    def paintEvent(self, event) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(self.palette().color(QPalette.ColorRole.WindowText))
+        p.scale(self._scale, self._scale)
+        for poly in wordmark_polygons():
+            p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in poly]))
+        p.end()
 
 
 def set_windows_app_id() -> None:

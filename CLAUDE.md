@@ -56,7 +56,7 @@ Pump the Qt events until `busy` is false after each step.
 | `engine/builder.py` | Port of `Brix_ConfigBuilder.cpp`, with the same passes, error codes, sections and indices. |
 | `engine/runtime.py` | Command, Statement, Condition, Function, FunctionBinding and Program. |
 | `engine/variable.py`, `engine/sockets.py` | Typed values and the payload codec, matching the firmware exactly. |
-| `engine/app_components.py` | App component models: dial, switch, button, led, display, log and timer. |
+| `engine/app_components.py` | App component models: dial, percent dial, switch, radio, button, led, display, log and timer. |
 | `engine/project.py` | Project file: load and save, `generate()` (the hub string) and `verify()`. |
 | `engine/hardware.py`, `brixbot_app/hardware/*.json` | The hub's available components: one file per hardware type (breadboard `brixbot-uno-r4-v1`, shield `brixbot-uno-r4-shield-v1`), listing each type's slots (pins) in the hub's pin-table order. A pin listed under several types is shared between them. `hub_layout()` writes each pinned component's pin into the hub key `pin`. |
 | `brixbot_app/editor/` | No Qt. `document.py` is the project with undo / redo and a dirty flag; every change goes through `Document.apply()`. `templates.py` makes new items with free ids. `controls.py` connects a socket schema to a component command (it makes a `#control` function and the binding) and finds those connections. `refs.py` finds and renames users of functions, components, sockets and globals, and renders pseudo code. |

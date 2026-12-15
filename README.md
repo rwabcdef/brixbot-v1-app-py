@@ -80,9 +80,12 @@ One JSON file holds both sides (see `examples/demo_project.json`):
 * `sockets` are shared. In each schema, `functions` binds **hub** functions
   (run when the hub receives that message) and `appFunctions` binds **app**
   functions (run when the app receives it).
-* `app` uses the same format for the app's own components: `dial`, `switch`,
-  `radio`, `button`, `led`, `display`, `log`, `timer` (commands and events in
-  `brixbot_app/engine/specs.py`).
+* `app` uses the same format for the app's own components: `dial`,
+  `percentDial`, `switch`, `radio`, `button`, `led`, `display`, `log`, `timer`
+  (commands and events in `brixbot_app/engine/specs.py`).
+* `percentDial` is a dial fixed at 0 - 100 %, e.g. for a motor's duty cycle
+  (wire its `change` value to the motor's `setPercent`). It has the dial's
+  commands and event; its only setting is the start `value`.
 * `radio` is a radio button group. Its `buttons` setting lists each button as a
   one-character value and its text, e.g. `F=forward, I=idle, R=reverse`; the
   group's value is the chosen button's char (`value` sets the one chosen at start,

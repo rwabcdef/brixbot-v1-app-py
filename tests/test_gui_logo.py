@@ -61,3 +61,29 @@ def test_toolbar_logo_follows_theme(qapp, tmp_path, monkeypatch):
     finally:
         w.close()
         theme.apply(theme.LIGHT_NAME)
+
+
+def test_wordmark_is_the_logo_lettering(qapp):
+    polys = logo.wordmark_polygons()
+    assert len(polys) == logo.svg_path(logo.BLACK).read_text().count("<polygon")   # every segment of "brixbot"
+    w, h = logo.wordmark_size()
+    assert 3.5 < w / h < 4.5                                                       # one line of 7 letters
+
+
+def test_wordmark_follows_theme(qapp, tmp_path, monkeypatch):
+    ini = str(tmp_path / "settings.ini")
+    monkeypatch.setattr(theme, "_settings", lambda: QSettings(ini, QSettings.Format.IniFormat))
+    w = MainWindow()
+    try:
+        def lightest():
+            img = w.wordmark.grab().toImage()
+            return max(img.pixelColor(x, y).lightness() for x in range(img.width()) for y in range(img.height()))
+        def darkest():
+            img = w.wordmark.grab().toImage()
+            return min(img.pixelColor(x, y).lightness() for x in range(img.width()) for y in range(img.height()))
+        assert darkest() < 60                       # dark ink on Light
+        w.set_theme(theme.DARK_NAME)
+        assert lightest() > 200                     # light ink on Dark
+    finally:
+        w.close()
+        theme.apply(theme.LIGHT_NAME)

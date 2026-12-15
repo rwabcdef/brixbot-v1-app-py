@@ -47,15 +47,30 @@ class DialView(_View):
         self.refresh()
 
     def _moved(self, v: int) -> None:
-        self.value.setText(str(v))
+        self.value.setText(self.text(v))
         if not self._pending.isActive():
             self._pending.start()
+
+    def text(self, v: int) -> str:
+        return str(v)
 
     def refresh(self) -> None:
         self.dial.blockSignals(True)
         self.dial.setValue(self.model.value)
         self.dial.blockSignals(False)
-        self.value.setText(str(self.model.value))
+        self.value.setText(self.text(self.model.value))
+
+
+class PercentDialView(DialView):
+    """The dial at 0 - 100 %, notched every 10 %."""
+
+    def __init__(self, model: M.PercentDialModel):
+        super().__init__(model)
+        self.dial.setNotchTarget(10)
+        self.dial.setPageStep(10)
+
+    def text(self, v: int) -> str:
+        return f"{v}%"
 
 
 class SwitchView(_View):
@@ -187,6 +202,7 @@ class TimerView(_View):
 
 VIEWS = {
     "dial": DialView,
+    "percentDial": PercentDialView,
     "switch": SwitchView,
     "button": ButtonView,
     "led": LedView,

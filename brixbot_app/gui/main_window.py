@@ -177,6 +177,8 @@ class MainWindow(QMainWindow):
     def _build_ui(self) -> None:
         central = QWidget()
         root = QVBoxLayout(central)
+        self.wordmark = logo.Wordmark(14)
+        root.addWidget(self.wordmark, 0, Qt.AlignmentFlag.AlignLeft)
 
         top = QHBoxLayout()
         self.hw_box = QGroupBox("Hardware")

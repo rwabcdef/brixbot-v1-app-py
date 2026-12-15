@@ -104,14 +104,16 @@ HUB_LIMITS = {
 }
 
 # ------------------------------------------------------------------ app (PC)
+_DIAL_COMMANDS = (
+    CommandSpec(1, "setValue", 1, in_names=("value",), in_types=(UINT8,)),
+    CommandSpec(2, "getValue", ret_type=UINT8),
+)
+_DIAL_EVENTS = (EventSpec(1, "change", (CHAR, UINT8), ("id", "value")),)
+
 APP_SPECS: dict[str, ComponentSpec] = {
-    "dial": ComponentSpec(
-        "dial",
-        (CommandSpec(1, "setValue", 1, in_names=("value",), in_types=(UINT8,)),
-         CommandSpec(2, "getValue", ret_type=UINT8)),
-        (EventSpec(1, "change", (CHAR, UINT8), ("id", "value")),),
-        ("min", "max", "value"),
-    ),
+    "dial": ComponentSpec("dial", _DIAL_COMMANDS, _DIAL_EVENTS, ("min", "max", "value")),
+    # a dial fixed at 0 - 100 %, e.g. for a motor's duty cycle (motor setPercent)
+    "percentDial": ComponentSpec("percentDial", _DIAL_COMMANDS, _DIAL_EVENTS, ("value",)),
     "switch": ComponentSpec(
         "switch",
         (CommandSpec(1, "set", 1, in_names=("on",), in_types=(BOOL,)),
