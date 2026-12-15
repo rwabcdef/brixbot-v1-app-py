@@ -1,0 +1,180 @@
+{
+  "hardware": "brixbot-uno-r4-v1",
+  "hub": {
+    "components": [
+      {
+        "type": "led",
+        "id": "A",
+        "#name": "led A (D5)",
+        "hwSlot": 0
+      }
+    ],
+    "functions": [
+      {
+        "id": "0",
+        "#name": "led A (D5) on",
+        "type": "basic",
+        "operationBlock": [
+          {
+            "type": "command",
+            "componentType": "led",
+            "componentId": "A",
+            "commandId": 1
+          }
+        ],
+        "#generated": "toy"
+      },
+      {
+        "id": "1",
+        "#name": "led A (D5) off",
+        "type": "basic",
+        "operationBlock": [
+          {
+            "type": "command",
+            "componentType": "led",
+            "componentId": "A",
+            "commandId": 2
+          }
+        ],
+        "#generated": "toy"
+      }
+    ]
+  },
+  "sockets": [
+    {
+      "protocol": "TOY00",
+      "#generated": "toy",
+      "#comment": "Toy mode links (app -> hub)",
+      "commonArgs": [],
+      "schemas": [
+        {
+          "#name": "led A (D5) on",
+          "#generated": "toy",
+          "constantArgs": [
+            {
+              "type": "char",
+              "value": "A"
+            }
+          ],
+          "args": [],
+          "functions": [
+            {
+              "functionId": "0",
+              "args": null
+            }
+          ]
+        },
+        {
+          "#name": "led A (D5) off",
+          "#generated": "toy",
+          "constantArgs": [
+            {
+              "type": "char",
+              "value": "B"
+            }
+          ],
+          "args": [],
+          "functions": [
+            {
+              "functionId": "1",
+              "args": null
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "app": {
+    "components": [
+      {
+        "type": "switch",
+        "id": "A",
+        "#name": "switch A",
+        "events": [
+          {
+            "eventId": 1,
+            "#generated": "toy",
+            "functions": [
+              {
+                "functionId": "0",
+                "args": [
+                  {
+                    "outArgIndex": 1
+                  }
+                ],
+                "#generated": "toy"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "functions": [
+      {
+        "id": "0",
+        "#name": "switch A -> led A (D5)",
+        "type": "conditional",
+        "args": [
+          {
+            "#name": "on",
+            "type": "bool"
+          }
+        ],
+        "conditionBlock": {
+          "conditionGroups": [
+            {
+              "type": "if",
+              "conditions": [
+                {
+                  "leftVar": {
+                    "argIndex": 0
+                  },
+                  "operator": "equal",
+                  "rightFixedVal": {
+                    "type": "bool",
+                    "value": true
+                  }
+                }
+              ],
+              "onTrue": [
+                {
+                  "type": "message",
+                  "protocol": "TOY00",
+                  "schema": 0,
+                  "args": []
+                }
+              ]
+            },
+            {
+              "type": "else",
+              "onTrue": [
+                {
+                  "type": "message",
+                  "protocol": "TOY00",
+                  "schema": 1,
+                  "args": []
+                }
+              ]
+            }
+          ]
+        },
+        "#generated": "toy"
+      }
+    ]
+  },
+  "mode": "toy",
+  "toy": {
+    "links": [
+      {
+        "app": [
+          "switch",
+          "A"
+        ],
+        "hub": [
+          "led",
+          "A"
+        ]
+      }
+    ]
+  }
+}
