@@ -103,27 +103,56 @@ and hub leds and motors, then pick in each app control's card which hub
 component it drives (a switch or button: a led; a percent dial: a motor). The
 app makes the socket and the functions itself, out of sight. Switching a Toy
 project to Builder keeps all of that, as ordinary items you can edit.
-**Code** is for programmers: you add components in the columns as usual, and
-write what they do in Python. Save the project, then **Generate code** writes
-`<project>.py` beside it with an empty handler for every event:
+**Code** is for programmers: a Python program declares the project (the hub
+components, the sockets and their schemas, the app components) and what the app
+does. Add a few components in the columns, save the project, choose
+View > Mode > Code, then **Generate code** writes `<project>.py` beside it,
+declaring them:
 
 ```python
-from brixbot import Program
+from brixbot import *
 
-class Robot(Program):
-    def on_app_percentDialA_change(self, value):    # app dial A moved
-        self.hub.motorA.set_percent(value)
-        self.hub.motorA.set_direction("F" if value else "I")
+hub = Hub()
+app = App()
 
-    def on_hub_buttonA_press(self):                 # hub button A pressed
-        self.app.indicatorA.on()
+ledSocket = Socket("LEDS0")
+ledGreen = Led('G', hwSlot=0)                       # hub led G
+switchA = Switch('A')                               # app switch A
+
+ledOn = Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB,
+        [VariableType("id", VariableType.Type.CHAR)],             # common args
+        [VariableType("cmd", VariableType.Type.CHAR, "1")])       # constant args: payload <id>1
+ledOn.addHubAction(ledGreen.on, when={"id": 'G'})  # what the hub does when it arrives
+ledSocket.addSchema(ledOn)
+ledGreen.setSchema("on", ledOn)                     # ledGreen.on() in the app sends it
+
+flashEnd = Socket.Schema("flashEnd", Socket.Schema.Direction.HUB_TO_APP,
+        [VariableType("id", VariableType.Type.CHAR)], [VariableType("cmd", VariableType.Type.CHAR, "E")])
+flashEnd.sendOnHubEvent(ledGreen, "flashComplete")  # the hub sends it
+flashEnd.addHandler(lambda id: log("flash done", id))   # the app handles it
+ledSocket.addSchema(flashEnd)
+
+def switchA_onChange(id, on):
+    if on:
+        ledGreen.on()
+
+switchA.setOnChange(switchA_onChange)
+
+hub.addComponent(ledGreen)
+app.addComponent(switchA)
 ```
 
-Edit it in the app (**Edit**) or in your own IDE (**Open in IDE**); the app
-picks up changes when the file is saved, and makes the hub config the program
-needs (Load sends it). Handlers run inside the app: keep them short, and use
-`self.after(ms, fn)` / `self.every(ms, fn)` for anything later or repeated.
-Hub commands can't return values yet.
+The app runs the file to learn the project. The hub part becomes the hub config
+(Load sends it), and the columns show everything the file declares, read-only.
+The hub can't run Python, so its behaviour is declared: `addHubAction`,
+`sendOnHubEvent`, and `comp.onHubEvent(event, cmd)`. Callbacks run inside the
+app: keep them short, and use `after(ms, fn)` / `every(ms, fn)` for anything
+later or repeated.
+
+Edit the file in the app (**Edit**) or in your own IDE (**Open in IDE**). The app
+reads it again when it is saved. Problems are shown with their line. **+ Add** in
+a column appends a declaration to the file: a component, or (Link) a socket
+skeleton to fill in.
 
 **Generate** builds the hub string from `hub` + `sockets`, dropping comments,
 `appFunctions`, nulls and empty arrays. The hub accepts at most 6143 chars.

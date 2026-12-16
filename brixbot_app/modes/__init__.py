@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from .base import (
-    DEFAULT_MODE, GENERATED_KEY, MODE_KEY, Mode, adopt_generated, is_empty, is_generated, remove_generated,
+    DEFAULT_MODE, GENERATED_KEY, MODE_KEY, Mode, adopt_generated, is_empty, is_generated, only_components,
+    remove_generated,
 )
 from .builder import BuilderMode
 from .code import CodeMode
@@ -18,10 +19,11 @@ def mode_of(data: dict) -> Mode:
 
 
 def can_switch(data: dict, name: str) -> bool:
-    """Builder is always reachable; another mode only from an empty project (v1)."""
+    """Builder is always reachable; another mode only from an empty project (v1), or
+    one holding only components for a mode that takes them over (Code)."""
     if name not in MODES or name == mode_of(data).name:
         return False
-    return name == DEFAULT_MODE or is_empty(data)
+    return name == DEFAULT_MODE or is_empty(data) or (MODES[name].from_components and only_components(data))
 
 
 def switch_mode(data: dict, name: str) -> None:

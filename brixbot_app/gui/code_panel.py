@@ -5,10 +5,10 @@ CodeController(window) owns:
     shown only in Code mode;
   - a dock with a plain text editor for the program (Save writes the file);
   - a file watcher: when the program changes on disk (this editor or an
-    outside IDE), it is rescanned and what it uses of the hub goes into the
-    project (modes.code.set_scan, through doc.apply), which regenerates the
-    hub proxies;
-  - the run: prepare() rescans before Run, load() loads the program for the
+    outside IDE), it is declared again and what it declares replaces the
+    project's generated items (modes.code.set_declared, through doc.apply);
+  - Add in the columns (add_component): appends a declaration to the file;
+  - the run: prepare() declares before Run, load() runs the program for the
     rebuilt app side, begin() / stop() / tick() follow it (code_runtime.CodeRun).
 
 The program file is the project's "code"."file", relative to the project file
@@ -40,7 +40,8 @@ class CodeController:
         self.box = QGroupBox("Code")
         bl = QHBoxLayout(self.box)
         self.btn_generate = QPushButton("Generate code")
-        self.btn_generate.setToolTip("write the program file, or add the handlers it is missing")
+        self.btn_generate.setToolTip("write the program file from the components on screen, "
+                                     "or add the ones it does not declare yet")
         self.btn_edit = QPushButton("Edit")
         self.btn_ide = QPushButton("Open in IDE")
         self.btn_generate.clicked.connect(self.generate)
@@ -135,7 +136,7 @@ class CodeController:
         return self.path
 
     def generate(self) -> None:
-        """Write the program (or add its missing handlers) and record its file name."""
+        """Write the program (or add the components it does not declare) and record its file name."""
         p = self._need_path()
         if p is None or not self.w._can_edit():
             return
@@ -143,20 +144,86 @@ class CodeController:
             self.save()
         try:
             old = p.read_text(encoding="utf-8") if p.exists() else None
-            text = C.stub(self.w.doc.data, old)
-        except (OSError, SyntaxError, ValueError) as exc:
+            declared = C.declare(p, self.w.doc.data) if old is not None else None
+            if declared is not None and declared.failed:
+                backup = self._backup_name(p)
+                r = self.w.ask("Generate code", f"{p.name} does not run:\n{declared.problems[0]}\n\n"
+                               f"Write a new program declaring the components on screen? "
+                               f"The old file is kept as {backup.name}.",
+                               QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel,
+                               QMessageBox.StandardButton.Cancel)
+                if r != QMessageBox.StandardButton.Ok:
+                    self.w.log(f"cannot add to {p.name} until it runs: {declared.problems[0]}", "error")
+                    return
+                p.replace(backup)
+                self.w.log(f"kept the old program as {backup.name}")
+                old, declared = None, None
+                text = C.stub(self.w.doc.data, None, None, generated=True)
+            else:
+                text = C.stub(self.w.doc.data, old, declared)
+        except OSError as exc:
             self.w.log(f"cannot generate code: {exc}", "error")
             return
         if text != old:
             p.write_text(text, encoding="utf-8")
             self.w.log(f"{'updated' if old else 'wrote'} {p}", "ok")
         else:
-            self.w.log(f"{p.name}: every handler is there already")
+            self.w.log(f"{p.name}: it declares every component already")
         name = os.path.relpath(p, Path(self.w.project.path).parent)
         self.w.doc.apply("code file", lambda d: d.setdefault("code", {}).__setitem__("file", name))
-        self.rescan()
+        self.declare()
         self._load_editor(force=True)
         self.edit()
+
+    @staticmethod
+    def _backup_name(p: Path) -> Path:
+        """robot.py -> robot.old.py (robot.old2.py ... when that exists)."""
+        n = 1
+        while True:
+            q = p.with_name(f"{p.stem}.old{n if n > 1 else ''}{p.suffix}")
+            if not q.exists():
+                return q
+            n += 1
+
+    def add_socket(self) -> None:
+        """Add > Socket in Code mode: append a socket skeleton to the program (then declare it)."""
+        p = self.path
+        if p is None or not p.exists():
+            self.w.log("Code mode: sockets are declared in the program - use Generate code first", "warn")
+            return
+        if self.editor.document().isModified():
+            self.save()
+        declared = C.declare(p, self.w.doc.data)
+        if declared.failed:
+            self.w.log(f"cannot add to {p.name} until it runs: {declared.problems[0]}", "error")
+            return
+        p.write_text(C.add_socket_declaration(p.read_text(encoding="utf-8"), declared, self.w.doc.data),
+                     encoding="utf-8")
+        self.w.log(f"{p.name}: added a socket - fill it in (Edit)", "ok")
+        self.declare()
+        self._load_editor(force=True)
+        self.edit()
+
+    def add_component(self, side: str, ctype: str, slot) -> bool:
+        """Add in Code mode: append the component's declaration to the program (then
+        declare it). False when there is no program yet (the caller adds an ordinary
+        component, which Generate code takes into the file later)."""
+        p = self.path
+        if p is None or not p.exists():
+            return False
+        if self.editor.document().isModified():
+            self.save()
+        source = p.read_text(encoding="utf-8")
+        declared = C.declare(p, self.w.doc.data)
+        if declared.failed:
+            self.w.log(f"cannot add to {p.name} until it runs: {declared.problems[0]}", "error")
+            return True
+        text = C.add_declaration(source, declared, side, ctype, self.w.doc.data, slot)
+        p.write_text(text, encoding="utf-8")
+        self.w.log(f"{p.name}: added a {side} {ctype}", "ok")
+        self.declare()
+        self._load_editor(force=True)
+        return True
 
     def edit(self) -> None:
         p = self.path
@@ -183,7 +250,7 @@ class CodeController:
         p.write_text(self.editor.toPlainText(), encoding="utf-8")
         self.editor.document().setModified(False)
         self.w.log(f"saved {p.name}", "ok")
-        self.rescan()
+        self.declare()
 
     def _load_editor(self, force: bool = False) -> None:
         p = self.path
@@ -201,16 +268,16 @@ class CodeController:
         self.path_label.setText(f"{p.name if p else '(unsaved project)'}{mod}")
         self.dock.setWindowTitle(f"Code - {p.name}{mod}" if p else "Code")
 
-    # ---------------------------------------------------------------- scan
-    def rescan(self) -> bool:
-        """Scan the program and store what it uses (one undo step, only if it changed).
-        False when the file is missing."""
+    # ---------------------------------------------------------------- declare
+    def declare(self) -> bool:
+        """Run the program to learn what it declares, and put that into the project
+        (one undo step, only if it changed). False when the file is missing."""
         p = self.path
         if p is None or not p.exists():
             return False
-        uses = C.scan(p.read_text(encoding="utf-8"), self.w.doc.data)
-        self.w.doc.apply("code changed", lambda d: C.set_scan(d, uses))
-        for problem in uses.problems:
+        declared = C.declare(p, self.w.doc.data)
+        self.w.doc.apply("code changed", lambda d: C.set_declared(d, declared))
+        for problem in declared.problems:
             self.w.log(f"{p.name} {problem}", "warn")
         return True
 
@@ -224,13 +291,13 @@ class CodeController:
             if self.w.running:
                 self.w.log(f"{p.name} changed - it takes effect on the next Run", "warn")
                 return
-            self.rescan()
+            self.declare()
             if not self.editor.document().isModified():
                 self._load_editor(force=True)
 
     # ---------------------------------------------------------------- run
     def prepare(self) -> bool:
-        """Before Run: rescan, then load the program. False (reported) if it cannot run."""
+        """Before Run: declare the program again. False (reported) if it cannot run."""
         self.run = None
         p = self.path
         if p is None or not p.exists():
@@ -238,24 +305,27 @@ class CodeController:
             return False
         if self.editor.document().isModified():
             self.save()
-        self.rescan()
+        self.declare()
+        problems = C.description(self.w.doc.data).get("problems")
+        if problems:
+            self.w.log(f"{p.name} {problems[0]}", "error")
+            return False
         return True
 
     def load(self, app_program: Program) -> bool:
         """Load the program for this app side (before anything starts)."""
         p = self.path
-        run = CodeRun(self.w.doc.data, app_program, p, lambda m: self.w.log(m),
-                      lambda m: self.w.log(m, "error"))
+        run = CodeRun(app_program, p, lambda m: self.w.log(m), lambda m: self.w.log(m, "error"))
         try:
             run.load()
-        except Exception as exc:                    # syntax error, import error, no Program class
-            self.w.log(f"{p.name}: {type(exc).__name__}: {exc}", "error")
+        except Exception as exc:                    # the user's code
+            self.w.log(f"{p.name} {C.describe(exc, p)}", "error")
             return False
         self.run = run
         return True
 
     def begin(self, now_ms: int) -> None:
-        """The app side is running: hook it and call on_start."""
+        """The app side is running: hook it and call the setOnStart callbacks."""
         if self.run is not None:
             self.run.start(now_ms)
 

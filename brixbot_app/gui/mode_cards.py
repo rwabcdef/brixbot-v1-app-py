@@ -63,20 +63,18 @@ def _toy_card(window, card: Card, side: str, comp: dict) -> None:
 
 
 def _code_card(window, card: Card, side: str, comp: dict) -> None:
-    """The component's name in code, and (hub) what the program uses of it."""
+    """The component's declaration in the program, and what the program does with it
+    (hub actions and events, app callbacks); a component the file does not declare
+    yet says so (Generate code takes it in)."""
+    from ..code_api import class_for
     from ..modes import code as C
-    name = C.comp_name(comp)
-    card.add_row(f"self.{side}.{name}")
-    if side != "hub":
+    mark = comp.get(C.MARK)
+    if not isinstance(mark, dict):
+        card.add_row("not in the program yet - Generate code adds it")
         return
-    uses = C.description(window.doc.data).get("uses") or {}
-    key = [str(comp.get("type")), str(comp.get("id"))]
-    calls = [C.snake(u[2]) for u in uses.get("commands") or [] if u[:2] == key]
-    handles = [C.snake(u[2]) for u in uses.get("events") or [] if u[:2] == key]
-    if calls:
-        card.add_row("code calls " + ", ".join(calls))
-    if handles:
-        card.add_row("code handles " + ", ".join(handles))
+    card.add_row(f"{mark.get('name')} = {class_for(side, str(comp.get('type')))}({comp.get('id')!r})")
+    for text in mark.get("uses") or []:
+        card.add_row(str(text))
 
 
 CARD_HOOKS: dict[str, Callable] = {"toy": _toy_card, "code": _code_card}

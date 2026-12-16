@@ -33,6 +33,8 @@ class Mode:
     hub_types: tuple[str, ...] | None = None    # hub component types offered (None: all)
     app_types: tuple[str, ...] | None = None    # app component types offered (None: all)
     functions = True                        # user functions (and their Add entries) shown
+    sockets = True                          # sockets added in the editor (Link column Add)
+    from_components = False                 # can be chosen for a project holding only components
 
     def sync(self, data: dict) -> None:
         """Regenerate this mode's generated items from its description (in place)."""
@@ -95,6 +97,15 @@ def adopt_generated(data: dict) -> None:
                 walk(v)
     for key in ("hub", "app", "sockets"):
         walk(data.get(key))
+
+
+def only_components(data: dict) -> bool:
+    """Components, but no functions, globals or sockets."""
+    for side in ("hub", "app"):
+        part = data.get(side) or {}
+        if part.get("functions") or part.get("globals"):
+            return False
+    return not data.get("sockets")
 
 
 def is_empty(data: dict) -> bool:

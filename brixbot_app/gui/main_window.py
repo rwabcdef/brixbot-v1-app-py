@@ -326,7 +326,8 @@ class MainWindow(QMainWindow):
         for menu in (self.col_link.add_menu, self.menu_add["link"]):
             menu.clear()
             menu.addAction("Socket", self.add_socket)
-        self.menu_add["link"].menuAction().setVisible("link" in mode.panes)
+        self.menu_add["link"].menuAction().setVisible("link" in mode.panes and mode.sockets)
+        self.col_link.add_btn.setVisible(mode.sockets)
 
     def _build_mode_menu(self) -> None:
         """View > Mode: one entry per editing mode (modes.MODES)."""
@@ -366,7 +367,8 @@ class MainWindow(QMainWindow):
             self._apply_mode_checks()
             return
         if not can_switch(self.doc.data, name):
-            self.ask("Mode", f"{MODES[name].title} mode can only be chosen for a new, empty project.",
+            what = "one holding only components" if MODES[name].from_components else "a new, empty project"
+            self.ask("Mode", f"{MODES[name].title} mode can only be chosen for {what}.",
                      QMessageBox.StandardButton.Ok, QMessageBox.StandardButton.Ok)
             self._apply_mode_checks()
             return
@@ -793,6 +795,8 @@ class MainWindow(QMainWindow):
             if slot is None or slot.index not in {s.index for s in free}:
                 self.log(f"no free {ctype} slot on the hub", "warn")
                 return
+        if self.code.active and self._can_edit() and self.code.add_component(side, ctype, slot):
+            return                                  # Code mode: declared in the program file
         self._insert((side, "components"), templates.new_component(side, ctype, comps, slot), f"add {ctype}")
 
     def add_function(self, side: str, kind: str) -> None:
@@ -800,6 +804,10 @@ class MainWindow(QMainWindow):
         self._insert((side, "functions"), templates.new_function(kind, fns), "add function")
 
     def add_socket(self) -> None:
+        if self.code.active:
+            if self._can_edit():
+                self.code.add_socket()              # Code mode: declared in the program file
+            return
         self._insert(("sockets",), templates.new_socket(self.doc.get(("sockets",)) or []), "add socket")
 
     def duplicate_item(self, path: tuple) -> None:
@@ -1151,7 +1159,11 @@ class MainWindow(QMainWindow):
                 if not isinstance(sc, dict):
                     continue
                 hub_rx = bool(sc.get("functions"))
-                app_rx = bool(sc.get("appFunctions")) or (bool(sc.get("#code")) and not hub_rx)  # Code mode: the program
+                app_rx = bool(sc.get("appFunctions"))
+                code = sc.get("#code")
+                if isinstance(code, dict) and code.get("direction"):      # Code mode: as the program declares
+                    hub_rx = code["direction"] == "app_to_hub"
+                    app_rx = not hub_rx
                 arrow = "app → hub" if hub_rx and not app_rx else ("hub → app" if app_rx and not hub_rx else "↔")
                 consts = html.escape("".join(str(c.get("value")) for c in sc.get("constantArgs") or []
                                              if isinstance(c, dict)))
@@ -1163,7 +1175,9 @@ class MainWindow(QMainWindow):
             self.col_link.add(card)
         if not self.project.sockets:
             self.col_link.add(Card("(no sockets)", "global",
-                                   ["Sockets carry messages between hub and app. Use + Add."]))
+                                   ["Sockets carry messages between hub and app. "
+                                    + ("Use + Add." if mode_of(self.doc.data).sockets
+                                       else "Declare them in the program (Code > Edit).")]))
 
     def _enable_views(self, on: bool) -> None:
         for v in getattr(self, "_views", []):
@@ -1324,7 +1338,7 @@ class MainWindow(QMainWindow):
     def action_run(self) -> None:
         self._apply_pending()
         code = self.code.active
-        if code and not self.code.prepare():        # rescans the program (may rebuild the app side)
+        if code and not self.code.prepare():        # declares the program again (may rebuild the app side)
             return
         if self.app_program is None:
             self.log("the app side has errors - fix them before running", "error")

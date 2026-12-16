@@ -1,17 +1,20 @@
-"""Runs a Code mode program (code_api.Program) inside the app.
+"""Runs a Code mode program (code_api.py) inside the app.
 
-CodeRun(data, app_program, path) loads the user's file as a fresh module,
-creates its Program subclass and gives it:
-  - self.hub.<comp>: one method per hub command (snake_case); a call encodes
-    the args into the command's generated CODE0 schema and sends it;
-  - self.app.<comp>: one method per app command; a call runs the command on
-    the app component model at once (the view updates) and returns its value;
-  - after / every / cancel / log.
-start() hooks the app Program: its event_hook calls on_app_<comp>_<event>,
-its frame_hook calls on_hub_<comp>_<event> for the generated CODE1 schemas
-and on_message() for the user's own sockets. tick(now_ms) runs due timers.
+CodeRun(app_program, path, log, error).load() executes the program file
+again, in a run context bound to the built app side:
+  - each declared Socket is the app's socket of that protocol, and each schema
+    the one at its position (declare() serialised them in that order, so a
+    mismatch means the file changed since: Load / Run again);
+  - each app component is bound to its model: its commands run the model's
+    command at once (the view updates) and return the value;
+  - Socket.write / a hub component's command (setSchema) send a message.
+start() hooks the app Program: event_hook calls the app components'
+callbacks (with the event's values, id first); frame_hook calls the handlers
+of the schema that arrived (with its value fields). Then the setOnStart
+callbacks run. tick(now_ms) runs due timers. The run's context stays current
+until stop(), for log / after / every / cancel.
 
-A handler that raises is reported through `error` (with its line in the
+A callback that raises is reported through `error` (with its line in the
 user's file) and the run goes on. Everything here runs on the GUI thread.
 
 No Qt.
@@ -19,42 +22,17 @@ No Qt.
 
 from __future__ import annotations
 
-import importlib.util
 import itertools
-import sys
-import traceback
 from pathlib import Path
 from typing import Callable
 
-from . import code_api
-from .code_api import CodeError, Components
+from . import code_api as A
 from .engine import errors as E
 from .engine.builder import make_fixed, set_value
 from .engine.runtime import Command, Component, Program as AppProgram
-from .engine.specs import APP_SPECS, HUB_SPECS, NONE, VARIADIC, CommandSpec
+from .engine.specs import APP_SPECS, NONE, VARIADIC, CommandSpec
 from .engine.variable import Variable
 from .modes import code as C
-from .modes.base import is_generated
-
-_module_ids = itertools.count(1)
-
-
-def load_program_class(path: Path) -> type[code_api.Program]:
-    """Import the file as a new module and return its Program subclass."""
-    if "brixbot" not in sys.modules:            # the import name, even without pip install -e
-        sys.modules["brixbot"] = code_api
-    name = f"brixbot_user_{next(_module_ids)}"
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        raise CodeError(f"cannot load {path}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    classes = [v for v in vars(module).values()
-               if isinstance(v, type) and issubclass(v, code_api.Program) and v is not code_api.Program
-               and v.__module__ == name]
-    if not classes:
-        raise CodeError(f"{path.name} has no class deriving from brixbot.Program")
-    return classes[0]
 
 
 def _arg(spec_cmd: CommandSpec, i: int, value) -> Variable:
@@ -65,125 +43,109 @@ def _arg(spec_cmd: CommandSpec, i: int, value) -> Variable:
             return v
         return make_fixed(value)
     except E.BuildError as exc:
-        raise CodeError(f"{spec_cmd.name}: {exc.detail}") from None
-
-
-class _Proxy:
-    def __init__(self, name: str, side: str):
-        self._name = name
-        self._side = side
-
-    def __repr__(self) -> str:
-        return f"<{self._side} {self._name}>"
+        raise A.CodeError(f"{spec_cmd.name}: {exc.detail}") from None
 
 
 class CodeRun:
-    def __init__(self, data: dict, app: AppProgram, path: Path,
-                 log: Callable[[str], None], error: Callable[[str], None]):
-        self.data, self.app_program, self.path = data, app, Path(path)
+    def __init__(self, app: AppProgram, path: Path, log: Callable[[str], None], error: Callable[[str], None]):
+        self.app_program, self.path = app, Path(path)
         self.log, self.error = log, error
-        self.program: code_api.Program | None = None
+        self.ctx: A.Context | None = None
         self._timers: dict[int, list] = {}          # id -> [due_ms, period_ms or 0, fn]
         self._timer_ids = itertools.count(1)
         self._now = 0
-        self._to_hub: dict[tuple[str, str, str], tuple[str, int]] = {}    # (type, id, cmd) -> (protocol, schema)
-        self._from_hub: dict[tuple[str, int], tuple[str, str, str]] = {}  # (protocol, schema) -> (type, id, event)
-        for s in data.get("sockets") or []:
-            if not is_generated(s):
-                continue
-            for si, sc in enumerate(s.get("schemas") or []):
-                mark = sc.get(C.MARK) if isinstance(sc, dict) else None
-                if isinstance(mark, list) and len(mark) == 3:
-                    if s.get("protocol") == C.TO_HUB or sc.get("functions"):
-                        self._to_hub[tuple(mark)] = (s["protocol"], si)
-                    else:
-                        self._from_hub[(s["protocol"], si)] = tuple(mark)
+        self._schemas: dict[int, tuple] = {}        # id(schema) -> (SocketDef, index)
+        self._handlers: dict[tuple[str, int], A.Schema] = {}
+        self._by_model: dict[int, A.AppComponent] = {}
 
     # ---------------------------------------------------------------- load
     def load(self) -> None:
-        cls = load_program_class(self.path)
-        prog = cls()
-        prog.hub = Components("hub", {C.comp_name(c): self._hub_proxy(c) for c in C._comps(self.data, "hub")})
-        prog.app = Components("app", {f"{m.type_name}{m.id}": self._app_proxy(m)
-                                      for m in self.app_program.components})
-        prog._after = self._add_timer
-        prog._cancel = lambda tid: self._timers.pop(tid, None)
-        prog._log = self.log
-        self.program = prog
+        """Execute the file and bind it to the app side. Raises on any problem."""
+        ctx = A.Context(runtime=self, log=self.log)
+        try:
+            C.exec_program(self.path, ctx)
+            self._bind(ctx)
+        except BaseException:
+            A.set_context(None)
+            raise
+        self.ctx = ctx                              # stays current until stop()
 
-    def _hub_proxy(self, c: dict) -> _Proxy:
-        proxy = _Proxy(C.comp_name(c), "hub")
-        for k in HUB_SPECS[c["type"]].commands:
-            if k.ret_type == NONE:
-                setattr(proxy, C.snake(k.name), self._hub_command(c, k))
-        return proxy
+    def _bind(self, ctx: A.Context) -> None:
+        changed = "- the program changed since the config was made: Load again"
+        for s in ctx.sockets:
+            sdef = self.app_program.sockets.get(s.protocol)
+            if sdef is None or len(sdef.schemas) != len(s.schemas):
+                raise A.CodeError(f"socket {s.protocol} is not in the app's config {changed}")
+            for si, sc in enumerate(s.schemas):
+                self._schemas[id(sc)] = (sdef, si)
+                if sc.direction == A.Schema.Direction.HUB_TO_APP:
+                    self._handlers[(s.protocol, si)] = sc
+        for c in ctx.app.components if ctx.app else []:
+            model = self.app_program.resolve(c.type, c.id)
+            if model is None:
+                raise A.CodeError(f"app {c.type} {c.id} is not in the app's config {changed}")
+            c.model = model
+            self._by_model[id(model)] = c
 
-    def _hub_command(self, c: dict, k: CommandSpec) -> Callable:
-        key = (c["type"], str(c["id"]), k.name)
-        label = f"hub.{C.comp_name(c)}.{C.snake(k.name)}"
+    # ---------------------------------------------------------------- called by code_api
+    def write(self, sock: A.Socket, schema: A.Schema, ack: bool, values: list) -> None:
+        sdef, si = self._schemas[id(schema)]
+        fields = sdef.common_args + sdef.schemas[si].args
+        args = []
+        for f, fd, value in zip(fields, schema.fields, values):
+            v = Variable(f.type)
+            try:
+                set_value(v, value)
+            except E.BuildError as exc:
+                raise A.CodeError(f"{sock.protocol} {schema.name} {fd.name}={value!r}: {exc.detail}") from None
+            args.append(v)
+        if self.app_program.send_message(sdef, si, args, ack=ack) != E.OK:
+            raise A.CodeError(f"{sock.protocol} {schema.name}: cannot send {values}")
 
-        def call(*values):
-            target = self._to_hub.get(key)
-            if target is None:
-                raise CodeError(f"{label}() is not in the hub config: call it as self.{label}(...) "
-                                "so the app finds it, then Load")
-            n = max(k.num_in, 0)
-            if len(values) != n:
-                raise CodeError(f"{label}() takes {n} value(s), got {len(values)}")
-            protocol, si = target
-            sock = self.app_program.sockets[protocol]
-            fields = sock.fields(si)[len(sock.common_args) + len(sock.schemas[si].constant_args):]
-            args = []
-            for f, value in zip(fields, values):
-                v = Variable(f.type)
-                try:
-                    set_value(v, value)
-                except E.BuildError as exc:
-                    raise CodeError(f"{label}(): {exc.detail}") from None
-                args.append(v)
-            if self.app_program.send_message(sock, si, args) != E.OK:
-                raise CodeError(f"{label}(): cannot send {values}")
-        call.__name__ = C.snake(k.name)
-        return call
+    def app_command(self, comp: A.AppComponent, k: CommandSpec, values: tuple):
+        label = f"{comp!r}.{k.name}()"
+        if comp.model is None:
+            raise A.CodeError(f"{label}: the component is not added to the app")
+        if k.num_in != VARIADIC and len(values) != max(k.num_in, 0):
+            raise A.CodeError(f"{label} takes {max(k.num_in, 0)} value(s), got {len(values)}")
+        cmd = Command()
+        cmd.component, cmd.command_id, cmd.program = comp.model, k.id, self.app_program
+        cmd.in_args = [_arg(k, i, v) for i, v in enumerate(values)]
+        cmd.ret_arg = Variable(NONE)
+        err = cmd.execute()
+        if err != E.OK:
+            raise A.CodeError(f"{label}: {E.ERROR_NAMES.get(err, err)}")
+        return cmd.ret_arg.value if k.ret_type != NONE else None
 
-    def _app_proxy(self, model: Component) -> _Proxy:
-        proxy = _Proxy(f"{model.type_name}{model.id}", "app")
-        spec = APP_SPECS.get(model.type_name)
-        for k in spec.commands if spec else ():
-            setattr(proxy, C.snake(k.name), self._app_command(model, k))
-        return proxy
+    def add_timer(self, ms: int, fn: Callable[[], None], repeat: bool) -> int:
+        tid = next(self._timer_ids)
+        self._timers[tid] = [self._now + ms, ms if repeat else 0, fn]
+        return tid
 
-    def _app_command(self, model: Component, k: CommandSpec) -> Callable:
-        label = f"app.{model.type_name}{model.id}.{C.snake(k.name)}"
-
-        def call(*values):
-            if k.num_in != VARIADIC and len(values) != max(k.num_in, 0):
-                raise CodeError(f"{label}() takes {max(k.num_in, 0)} value(s), got {len(values)}")
-            cmd = Command()
-            cmd.component, cmd.command_id, cmd.program = model, k.id, self.app_program
-            cmd.in_args = [_arg(k, i, v) for i, v in enumerate(values)]
-            cmd.ret_arg = Variable(NONE)
-            err = cmd.execute()
-            if err != E.OK:
-                raise CodeError(f"{label}(): {E.ERROR_NAMES.get(err, err)}")
-            return cmd.ret_arg.value if k.ret_type != NONE else None
-        call.__name__ = C.snake(k.name)
-        return call
+    def cancel_timer(self, tid: int) -> None:
+        self._timers.pop(tid, None)
 
     # ---------------------------------------------------------------- run
     def start(self, now_ms: int) -> None:
         self._now = now_ms
         self.app_program.event_hook = self._on_event
         self.app_program.frame_hook = self._on_frame
-        self._call("on_start")
+        for fn in self.ctx.app.startCallbacks if self.ctx and self.ctx.app else []:
+            self._run(fn)
 
     def stop(self) -> None:
-        self._call("on_stop")
+        if self.ctx is None:
+            return
+        for fn in self.ctx.app.stopCallbacks if self.ctx.app else []:
+            self._run(fn)
         self._timers.clear()
         if self.app_program.event_hook == self._on_event:
             self.app_program.event_hook = None
         if self.app_program.frame_hook == self._on_frame:
             self.app_program.frame_hook = None
+        if A._ctx is self.ctx:
+            A.set_context(None)
+        self.ctx = None
 
     def tick(self, now_ms: int) -> None:
         self._now = now_ms
@@ -194,45 +156,32 @@ class CodeRun:
                 t[0] = max(t[0] + t[1], now_ms)
             else:
                 del self._timers[tid]
-            self._run(t[2], "timer")
+            self._run(t[2])
 
-    def _add_timer(self, ms: int, fn: Callable[[], None], repeat: bool) -> int:
-        tid = next(self._timer_ids)
-        self._timers[tid] = [self._now + ms, ms if repeat else 0, fn]
-        return tid
-
-    def _on_event(self, comp: Component, event_id: int, outs: list[Variable]) -> None:
-        spec = APP_SPECS.get(comp.type_name)
+    def _on_event(self, model: Component, event_id: int, outs: list[Variable]) -> None:
+        comp = self._by_model.get(id(model))
+        spec = APP_SPECS.get(model.type_name)
         ev = spec.event(event_id) if spec else None
-        if ev is None:
+        if comp is None or ev is None:
             return
-        name = f"on_app_{comp.type_name}{comp.id}_{C.snake(ev.name)}"
-        self._call(name, *[outs[i].value for i, _ in C.event_args(ev) if i < len(outs)])
+        values = [o.value for o in outs]
+        for fn in comp.callbacks.get(ev.name, []):
+            self._run(fn, *values)
 
     def _on_frame(self, protocol: str, si: int, fields: list[Variable]) -> None:
-        sock = self.app_program.sockets.get(protocol)
-        if sock is None:
+        schema = self._handlers.get((protocol, si))
+        if schema is None:
             return
-        values = [f.value for f in fields[len(sock.common_args) + len(sock.schemas[si].constant_args):]]
-        mark = self._from_hub.get((protocol, si))
-        if mark is not None:
-            self._call(f"on_hub_{mark[0]}{mark[1]}_{C.snake(mark[2])}", *values)
-        elif not any(protocol == p for p, _ in self._to_hub.values()):
-            self._call("on_message", protocol, si, values)
+        nc = len(schema.commonArgs)
+        values = [f.value for f in fields[:nc] + fields[nc + len(schema.constantArgs):]]
+        for fn in schema.handlers:
+            self._run(fn, *values)
 
     # ---------------------------------------------------------------- errors
-    def _call(self, name: str, *args) -> None:
-        fn = getattr(self.program, name, None)
-        if callable(fn):
-            self._run(lambda: fn(*args), name)
-
-    def _run(self, fn: Callable[[], None], what: str) -> None:
+    def _run(self, fn: Callable, *args) -> None:
         try:
-            fn()
+            fn(*args)
         except Exception as exc:                    # the user's code: report, keep running
-            where = ""
-            for fr in reversed(traceback.extract_tb(exc.__traceback__)):
-                if Path(fr.filename).resolve() == self.path.resolve():
-                    where = f" (line {fr.lineno})"
-                    break
-            self.error(f"{self.path.name} {what}{where}: {type(exc).__name__}: {exc}")
+            name = getattr(fn, "__name__", "callback")
+            line = C.where(exc, self.path)[:-2]
+            self.error(f"{self.path.name} {name}{f' ({line})' if line else ''}: {type(exc).__name__}: {exc}")

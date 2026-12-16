@@ -352,14 +352,15 @@ class Program:
             self.frame_hook(protocol, si, fields)
         return True
 
-    def send_message(self, sock: SocketDef, si: int, args: list[Variable]) -> int:
+    def send_message(self, sock: SocketDef, si: int, args: list[Variable], ack: bool | None = None) -> int:
+        """ack: send as a 'T' frame (None: the schema's own "ack")."""
         try:
             payload = sock.encode(si, args)
         except ValueError as exc:
             self._report(E.RUNTIME, str(exc))
             return E.RUNTIME
         if self.sender is not None:
-            self.sender(sock.protocol, payload, sock.schemas[si].ack)
+            self.sender(sock.protocol, payload, sock.schemas[si].ack if ack is None else ack)
         return E.OK
 
     def _report(self, err: int, what: str) -> None:
