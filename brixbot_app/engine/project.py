@@ -53,6 +53,21 @@ def strip_for_hub(o):
     return o
 
 
+# The project file's top-level keys, in the order they are saved: the file's own
+# comments ("#comment" ...), then what kind of project it is, then its parts; any
+# other key (e.g. a mode's own description) follows.
+KEY_ORDER = ("mode", "codeFile", "hardware", "hub", "sockets", "app")
+
+
+def ordered(data: dict) -> dict:
+    """data with its top-level keys in that order, and "mode" always named."""
+    out = {k: v for k, v in data.items() if k.startswith("#")}
+    out["mode"] = data.get("mode") or "builder"
+    out.update((k, data[k]) for k in KEY_ORDER[1:] if k in data)
+    out.update((k, v) for k, v in data.items() if k not in out)
+    return out
+
+
 def migrate(data: dict) -> None:
     """Bring an older project file up to date (in place).
 
@@ -62,7 +77,15 @@ def migrate(data: dict) -> None:
       the app commands on it are renamed; a flash becomes "on", and the bindings
       of its flashComplete event go (an indicator has no events). Its getState
       (4) is now get (4), true when on.
+    - The editing mode is always named: a file without "mode" is a Builder one.
+    - Code mode's program file is "codeFile" (it was "code": {"file": ...}).
     """
+    data.setdefault("mode", "builder")
+    code = data.get("code")
+    if isinstance(code, dict) and "file" in code:
+        data.setdefault("codeFile", code.pop("file"))
+        if not code:
+            data.pop("code")
     for s in data.get("sockets") or []:
         if not isinstance(s, dict):
             continue
@@ -123,7 +146,8 @@ class VerifyResult:
 
 class Project:
     def __init__(self, data: dict | None = None, path: Path | None = None):
-        self.data: dict = data if data is not None else {"hardware": DEFAULT_HARDWARE, "hub": {}, "sockets": [], "app": {}}
+        self.data: dict = data if data is not None else {"mode": "builder", "hardware": DEFAULT_HARDWARE, "hub": {},
+                                                         "sockets": [], "app": {}}
         self.path = path
 
     # ---------------------------------------------------------------- file
@@ -141,7 +165,7 @@ class Project:
         p = Path(path) if path else self.path
         if p is None:
             raise ValueError("no file name")
-        p.write_text(json.dumps(self.data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        p.write_text(json.dumps(ordered(self.data), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         self.path = p
 
     # ---------------------------------------------------------------- parts

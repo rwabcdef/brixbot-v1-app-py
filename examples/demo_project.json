@@ -1,5 +1,6 @@
 {
   "#comment": "BrixBot demo project: hub (2 leds, button, timer) + app (dial, percent dial, switch, button, indicator, display, log).",
+  "mode": "builder",
   "hardware": "brixbot-uno-r4-v1",
   "hub": {
     "globals": [

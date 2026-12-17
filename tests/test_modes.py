@@ -43,13 +43,29 @@ def new_doc():
     return Document(Project(templates.new_project()))
 
 
-def test_builder_is_the_default_and_adds_no_key(tmp_path):
+def test_builder_is_the_default_and_is_saved_first(tmp_path):
     p = Project.load(DEMO)
     assert p.mode == "builder" and mode_of(p.data).name == "builder"
     doc = Document(p)
     doc.apply("rename", lambda d: d["hub"]["components"][0].__setitem__("#name", "x"))
     p.save(tmp_path / "x.json")
-    assert "mode" not in json.loads((tmp_path / "x.json").read_text())
+    saved = json.loads((tmp_path / "x.json").read_text())
+    assert list(saved)[:6] == ["#comment", "mode", "hardware", "hub", "sockets", "app"]   # file comments first
+    assert saved["mode"] == "builder"
+
+
+def test_an_older_file_is_migrated_and_saved_in_key_order(tmp_path):
+    old = {"hub": {}, "app": {}, "hardware": "brixbot-uno-r4-v1", "sockets": [], "zzz": 1,
+           "code": {"file": "robot.py", "problems": ["line 1: x"]}, "mode": "code"}
+    (tmp_path / "old.json").write_text(json.dumps(old))
+    p = Project.load(tmp_path / "old.json")
+    assert p.data["codeFile"] == "robot.py" and p.data["code"] == {"problems": ["line 1: x"]}
+    p.save()
+    assert list(json.loads((tmp_path / "old.json").read_text())) == [
+        "mode", "codeFile", "hardware", "hub", "sockets", "app", "zzz", "code"]
+    (tmp_path / "builder.json").write_text(json.dumps({"hub": {}, "code": {"file": "a.py"}}))
+    p = Project.load(tmp_path / "builder.json")
+    assert p.data["mode"] == "builder" and p.data["codeFile"] == "a.py" and "code" not in p.data
 
 
 def test_unknown_mode_falls_back_to_builder():
@@ -88,7 +104,7 @@ def test_switching(echo):
     assert not can_switch(d, "echo")                    # already echo
     assert can_switch(d, "builder")                     # always back to Builder
     switch_mode(d, "builder")
-    assert "mode" not in d and not any(is_generated(c) for c in d["app"]["components"])
+    assert d["mode"] == "builder" and not any(is_generated(c) for c in d["app"]["components"])
     assert len(d["app"]["components"]) == 2             # the generated display is kept, now ordinary
     assert not can_switch(d, "echo")                    # not from a project with content (v1)
 

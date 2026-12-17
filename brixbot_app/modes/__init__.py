@@ -31,9 +31,7 @@ def switch_mode(data: dict, name: str) -> None:
     Builder keeps everything the old mode generated, as ordinary items."""
     if name == DEFAULT_MODE:
         adopt_generated(data)
-        data.pop(MODE_KEY, None)
-    else:
-        data[MODE_KEY] = name
+    data[MODE_KEY] = name
     MODES[name].sync(data)
 
 

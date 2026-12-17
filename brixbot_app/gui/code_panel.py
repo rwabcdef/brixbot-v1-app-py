@@ -11,7 +11,7 @@ CodeController(window) owns:
   - the run: prepare() declares before Run, load() runs the program for the
     rebuilt app side, begin() / stop() / tick() follow it (code_runtime.CodeRun).
 
-The program file is the project's "code"."file", relative to the project file
+The program file is the project's "codeFile", relative to the project file
 (default: <project name>.py beside it), so the project must be saved first.
 """
 
@@ -100,7 +100,7 @@ class CodeController:
         proj = self.w.project.path
         if proj is None:
             return None
-        name = C.description(self.w.doc.data).get("file") or f"{Path(proj).stem}.py"
+        name = C.code_file(self.w.doc.data) or f"{Path(proj).stem}.py"
         return (Path(proj).parent / name).resolve()
 
     def refresh(self) -> None:
@@ -170,7 +170,7 @@ class CodeController:
         else:
             self.w.log(f"{p.name}: it declares every component already")
         name = os.path.relpath(p, Path(self.w.project.path).parent)
-        self.w.doc.apply("code file", lambda d: d.setdefault("code", {}).__setitem__("file", name))
+        self.w.doc.apply("code file", lambda d: C.set_code_file(d, name))
         self.declare()
         self._load_editor(force=True)
         self.edit()

@@ -1,6 +1,6 @@
 """Code mode: the project is declared by a Python program (see code_api.py).
 
-The program file ("code": {"file": "robot.py"}, beside the project) declares
+The program file ("codeFile": "robot.py", beside the project) declares
 the hub components, sockets and schemas, the app components, and the app's
 behaviour as callbacks. declare() executes it in a declare context (callbacks
 are stored, not run) and turns what it created into project JSON:
@@ -264,12 +264,16 @@ class _Serialiser:
 
 def set_declared(data: dict, d: Declared) -> None:
     """Put a declare() result into the project (inside Document.apply)."""
-    desc = data.setdefault("code", {})
+    desc = data.get("code") if isinstance(data.get("code"), dict) else {}
     if d.problems:
         desc["problems"] = list(d.problems)
     else:
         desc.pop("problems", None)
     desc.pop("uses", None)                          # the first Code mode's scan result
+    if desc:
+        data["code"] = desc
+    else:
+        data.pop("code", None)
     if d.failed:
         return
     remove_generated(data)
@@ -562,7 +566,20 @@ def add_socket_declaration(source: str, declared: Declared, data: dict) -> str:
 
 
 # ------------------------------------------------------------------ mode
+FILE_KEY = "codeFile"            # the program file, relative to the project file
+
+
+def code_file(data: dict) -> str | None:
+    f = data.get(FILE_KEY)
+    return f if isinstance(f, str) and f else None
+
+
+def set_code_file(data: dict, name: str) -> None:
+    data[FILE_KEY] = name
+
+
 def description(data: dict) -> dict:
+    """Code mode's own state ("code": {"problems": [...]}, kept only while there are some)."""
     d = data.get("code")
     return d if isinstance(d, dict) else {}
 
@@ -576,7 +593,7 @@ class CodeMode(Mode):
     from_components = True
 
     def issues(self, data: dict) -> list[str]:
-        d = description(data)
-        if not d.get("file"):
+        name = code_file(data)
+        if name is None:
             return ["Code mode: no program yet - use Code > Generate code"]
-        return [f"{d['file']} {p}" for p in d.get("problems") or []]
+        return [f"{name} {p}" for p in description(data).get("problems") or []]

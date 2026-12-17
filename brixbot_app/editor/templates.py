@@ -21,6 +21,7 @@ def specs_for(side: str):
 
 def new_project() -> dict:
     return {
+        "mode": "builder",
         "hardware": DEFAULT_HARDWARE,
         "hub": {"globals": [], "components": [], "functions": []},
         "sockets": [],

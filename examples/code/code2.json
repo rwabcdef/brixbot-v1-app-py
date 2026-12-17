@@ -1,4 +1,6 @@
 {
+  "mode": "code",
+  "codeFile": "code2.py",
   "hardware": "brixbot-uno-r4-v1",
   "hub": {
     "components": [
@@ -282,9 +284,5 @@
         }
       }
     ]
-  },
-  "mode": "code",
-  "code": {
-    "file": "code2.py"
   }
 }

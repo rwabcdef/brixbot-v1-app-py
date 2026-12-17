@@ -1,7 +1,7 @@
 {
+  "mode": "code",
   "hardware": "brixbot-uno-r4-v1",
   "hub": {},
   "sockets": [],
-  "app": {},
-  "mode": "code"
+  "app": {}
 }

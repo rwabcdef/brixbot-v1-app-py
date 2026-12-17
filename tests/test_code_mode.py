@@ -97,7 +97,7 @@ def code_doc(tmp_path, source: str = PROGRAM):
     doc = Document(Project(templates.new_project()))
     doc.apply("code", lambda d: switch_mode(d, "code"))
     declared = C.declare(path, doc.data)
-    doc.apply("declare", lambda d: (C.set_declared(d, declared), d["code"].__setitem__("file", "robot.py")))
+    doc.apply("declare", lambda d: (C.set_declared(d, declared), C.set_code_file(d, "robot.py")))
     return doc, declared, path
 
 
@@ -250,7 +250,7 @@ def screen_doc():
                                    {"type": "button", "id": "A"}]
     doc.apply("add", add)
     assert can_switch(doc.data, "code") and not can_switch(doc.data, "toy")
-    doc.apply("code", lambda d: (switch_mode(d, "code"), d.__setitem__("code", {"file": "robot.py"})))
+    doc.apply("code", lambda d: (switch_mode(d, "code"), C.set_code_file(d, "robot.py")))
     return doc
 
 
@@ -452,7 +452,7 @@ def test_code_mode_in_the_window(win, tmp_path):
     assert not is_generated(w.doc.data["hub"]["components"][0])
     w.code.generate()
     prog = tmp_path / "bot.py"
-    assert prog.exists() and w.doc.data["code"]["file"] == "bot.py" and w.code.dock.isVisibleTo(w)
+    assert prog.exists() and w.doc.data["codeFile"] == "bot.py" and w.code.dock.isVisibleTo(w)
     assert all(is_generated(c) for c in w.doc.data["hub"]["components"] + w.doc.data["app"]["components"])
     w.add_component("app", "indicator")             # Code mode: appended to the file
     assert "indicatorA = Indicator('A')" in prog.read_text()

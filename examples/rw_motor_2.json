@@ -1,4 +1,5 @@
 {
+  "mode": "builder",
   "hardware": "brixbot-uno-r4-v1",
   "hub": {
     "components": [

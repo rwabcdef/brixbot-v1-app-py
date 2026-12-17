@@ -1,4 +1,5 @@
 {
+  "mode": "toy",
   "hardware": "brixbot-uno-r4-v1",
   "hub": {
     "components": [
@@ -162,7 +163,6 @@
       }
     ]
   },
-  "mode": "toy",
   "toy": {
     "links": [
       {
