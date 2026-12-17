@@ -50,6 +50,18 @@ buttonsSocket = ButtonSocket('BUTN0')
 buttonA = HubButton('A', socket=buttonsSocket, releaseActive=True)   # release events are off by default
 hub.addComponent(buttonA)
 
+
+# TimerSocket: one message per schema (payload: the fields in order)
+#   start       app -> hub  id 'S'             start the timer
+#   stop        app -> hub  id 'X'             stop it
+#   setTimeout  app -> hub  id 'M' timeout_mS  set its timeout, in mS
+#   timeout     hub -> app  id 'T'             the timer timed out
+timersSocket = TimerSocket('TIMR0')
+
+
+timerA = HubTimer('A', socket=timersSocket, timeout_mS=500, repeat=True)
+hub.addComponent(timerA)
+
 # endregion
 
 
@@ -102,6 +114,43 @@ def buttonsSocket_onLongPress(id):
 
 buttonsSocket.addHandler('longPress', buttonsSocket_onLongPress)
 
+
+switchB = Switch('B', onText="timer on", offText="timer off")
+app.addComponent(switchB)
+
+
+def switchB_onChange(id, on):
+    if on:
+        timerA.start()  # sends TIMR0 "start" with id 'A'
+    else:
+        timerA.stop()   # sends TIMR0 "stop"
+        indicatorB.off()
+
+
+switchB.setOnChange(switchB_onChange)
+
+
+percentDialA = PercentDial('A', value=20)
+app.addComponent(percentDialA)
+
+
+def percentDialA_onChange(id, value):
+    timerA.setTimeout(100 + value * 19)     # 0 % -> 100 mS ... 100 % -> 2000 mS
+
+
+percentDialA.setOnChange(percentDialA_onChange)
+
+
+indicatorB = Indicator('B')
+app.addComponent(indicatorB)
+
+
+def timersSocket_onTimeout(id):
+    indicatorB.set(not indicatorB.get())    # blinks at the timer's rate
+
+
+timersSocket.addHandler('timeout', timersSocket_onTimeout)
+
 # endregion
 
 
@@ -152,5 +201,36 @@ def buttonA_onLongPress(id):
 
 
 buttonA.setOnLongPress(buttonA_onLongPress)
+
+
+def timerA_onStart(id):
+    if id == 'A':
+        timerA.start()
+
+
+timersSocket.addHandler('start', timerA_onStart)
+
+
+def timerA_onStop(id):
+    if id == 'A':
+        timerA.stop()
+
+
+timersSocket.addHandler('stop', timerA_onStop)
+
+
+def timerA_onSetTimeout(id, timeout_mS):
+    if id == 'A':
+        timerA.setTimeout(timeout_mS)
+
+
+timersSocket.addHandler('setTimeout', timerA_onSetTimeout)
+
+
+def timerA_onTimeout(id):
+    timerA.sendTimeout()
+
+
+timerA.setOnTimeout(timerA_onTimeout)
 
 # endregion

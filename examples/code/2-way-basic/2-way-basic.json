@@ -44,7 +44,7 @@
             "eventId": 1,
             "functions": [
               {
-                "functionId": "3",
+                "functionId": "6",
                 "args": [
                   {
                     "outArgIndex": 0
@@ -57,7 +57,7 @@
             "eventId": 2,
             "functions": [
               {
-                "functionId": "4",
+                "functionId": "7",
                 "args": [
                   {
                     "outArgIndex": 0
@@ -73,7 +73,47 @@
             "eventId": 3,
             "functions": [
               {
-                "functionId": "5",
+                "functionId": "8",
+                "args": [
+                  {
+                    "outArgIndex": 0
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "timer",
+        "id": "A",
+        "#name": "timerA",
+        "#generated": "code",
+        "#code": {
+          "name": "timerA",
+          "uses": [
+            "start ← TIMR0 start if id == 'A'",
+            "stop ← TIMR0 stop if id == 'A'",
+            "setTimeout ← TIMR0 setTimeout if id == 'A'",
+            "timeout → timerA_onTimeout"
+          ]
+        },
+        "args": [
+          {
+            "key": "timeout_mS",
+            "value": 500
+          },
+          {
+            "key": "repeat",
+            "value": true
+          }
+        ],
+        "events": [
+          {
+            "eventId": 1,
+            "functions": [
+              {
+                "functionId": "9",
                 "args": [
                   {
                     "outArgIndex": 0
@@ -219,6 +259,123 @@
       },
       {
         "id": "3",
+        "#name": "timerA_onStart",
+        "type": "conditional",
+        "args": [
+          {
+            "#name": "id",
+            "type": "char"
+          }
+        ],
+        "conditionBlock": {
+          "conditionGroups": [
+            {
+              "type": "if",
+              "conditions": [
+                {
+                  "leftVar": {
+                    "argIndex": 0
+                  },
+                  "rightFixedVal": "A",
+                  "operator": "equal"
+                }
+              ],
+              "onTrue": [
+                {
+                  "type": "command",
+                  "componentType": "timer",
+                  "componentId": "A",
+                  "commandId": 1
+                }
+              ]
+            }
+          ]
+        },
+        "#generated": "code"
+      },
+      {
+        "id": "4",
+        "#name": "timerA_onStop",
+        "type": "conditional",
+        "args": [
+          {
+            "#name": "id",
+            "type": "char"
+          }
+        ],
+        "conditionBlock": {
+          "conditionGroups": [
+            {
+              "type": "if",
+              "conditions": [
+                {
+                  "leftVar": {
+                    "argIndex": 0
+                  },
+                  "rightFixedVal": "A",
+                  "operator": "equal"
+                }
+              ],
+              "onTrue": [
+                {
+                  "type": "command",
+                  "componentType": "timer",
+                  "componentId": "A",
+                  "commandId": 2
+                }
+              ]
+            }
+          ]
+        },
+        "#generated": "code"
+      },
+      {
+        "id": "5",
+        "#name": "timerA_onSetTimeout",
+        "type": "conditional",
+        "args": [
+          {
+            "#name": "id",
+            "type": "char"
+          },
+          {
+            "#name": "timeout_mS",
+            "type": "uint16"
+          }
+        ],
+        "conditionBlock": {
+          "conditionGroups": [
+            {
+              "type": "if",
+              "conditions": [
+                {
+                  "leftVar": {
+                    "argIndex": 0
+                  },
+                  "rightFixedVal": "A",
+                  "operator": "equal"
+                }
+              ],
+              "onTrue": [
+                {
+                  "type": "command",
+                  "componentType": "timer",
+                  "componentId": "A",
+                  "commandId": 3,
+                  "inArgs": [
+                    {
+                      "argIndex": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "#generated": "code"
+      },
+      {
+        "id": "6",
         "#name": "buttonA_onPress",
         "type": "basic",
         "args": [
@@ -242,7 +399,7 @@
         "#generated": "code"
       },
       {
-        "id": "4",
+        "id": "7",
         "#name": "buttonA_onRelease",
         "type": "basic",
         "args": [
@@ -273,7 +430,7 @@
         "#generated": "code"
       },
       {
-        "id": "5",
+        "id": "8",
         "#name": "buttonA_onLongPress",
         "type": "basic",
         "args": [
@@ -287,6 +444,30 @@
             "type": "message",
             "protocol": "BUTN0",
             "schema": 2,
+            "args": [
+              {
+                "fixedVal": "A"
+              }
+            ]
+          }
+        ],
+        "#generated": "code"
+      },
+      {
+        "id": "9",
+        "#name": "timerA_onTimeout",
+        "type": "basic",
+        "args": [
+          {
+            "#name": "id",
+            "type": "char"
+          }
+        ],
+        "operationBlock": [
+          {
+            "type": "message",
+            "protocol": "TIMR0",
+            "schema": 3,
             "args": [
               {
                 "fixedVal": "A"
@@ -492,6 +673,120 @@
           "args": []
         }
       ]
+    },
+    {
+      "protocol": "TIMR0",
+      "#name": "timersSocket",
+      "#generated": "code",
+      "#code": {
+        "name": "timersSocket"
+      },
+      "commonArgs": [
+        {
+          "#name": "id",
+          "type": "char"
+        }
+      ],
+      "schemas": [
+        {
+          "#name": "start",
+          "#code": {
+            "name": "start",
+            "direction": "app_to_hub"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "S"
+            }
+          ],
+          "args": [],
+          "functions": [
+            {
+              "functionId": "3",
+              "args": [
+                {
+                  "commonArgsIndex": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "#name": "stop",
+          "#code": {
+            "name": "stop",
+            "direction": "app_to_hub"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "X"
+            }
+          ],
+          "args": [],
+          "functions": [
+            {
+              "functionId": "4",
+              "args": [
+                {
+                  "commonArgsIndex": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "#name": "setTimeout",
+          "#code": {
+            "name": "setTimeout",
+            "direction": "app_to_hub"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "M"
+            }
+          ],
+          "args": [
+            {
+              "#name": "timeout_mS",
+              "type": "uint16"
+            }
+          ],
+          "functions": [
+            {
+              "functionId": "5",
+              "args": [
+                {
+                  "commonArgsIndex": 0
+                },
+                {
+                  "argsIndex": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "#name": "timeout",
+          "#code": {
+            "name": "timeout",
+            "direction": "hub_to_app"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "T"
+            }
+          ],
+          "args": []
+        }
+      ]
     }
   ],
   "app": {
@@ -516,6 +811,55 @@
         "#generated": "code",
         "#code": {
           "name": "indicatorA"
+        }
+      },
+      {
+        "type": "switch",
+        "id": "B",
+        "#name": "switchB",
+        "#generated": "code",
+        "#code": {
+          "name": "switchB",
+          "uses": [
+            "change → switchB_onChange"
+          ]
+        },
+        "args": [
+          {
+            "key": "onText",
+            "value": "timer on"
+          },
+          {
+            "key": "offText",
+            "value": "timer off"
+          }
+        ]
+      },
+      {
+        "type": "percentDial",
+        "id": "A",
+        "#name": "percentDialA",
+        "#generated": "code",
+        "#code": {
+          "name": "percentDialA",
+          "uses": [
+            "change → percentDialA_onChange"
+          ]
+        },
+        "args": [
+          {
+            "key": "value",
+            "value": 20
+          }
+        ]
+      },
+      {
+        "type": "indicator",
+        "id": "B",
+        "#name": "indicatorB",
+        "#generated": "code",
+        "#code": {
+          "name": "indicatorB"
         }
       }
     ],
