@@ -7,7 +7,10 @@ again, in a run context bound to the built app side:
     mismatch means the file changed since: Load / Run again);
   - each app component is bound to its model: its commands run the model's
     command at once (the view updates) and return the value;
-  - Socket.write / a hub component's command (setSchema) send a message.
+  - Socket.write / a hub component's command (its socket= or setSchema
+    schema) send a message.
+Hub handlers (socket.addHandler on an APP_TO_HUB schema, a hub component's
+setOn<Event>) are compiled into the hub's config and never run here.
 start() hooks the app Program: event_hook calls the app components'
 callbacks (with the event's values, id first); frame_hook calls the handlers
 of the schema that arrived (with its value fields). Then the setOnStart

@@ -7,12 +7,11 @@ are stored, not run) and turns what it created into project JSON:
 
   - hub.addComponent(c)      -> a hub component (hwSlot passed through);
   - app.addComponent(c)      -> an app component;
-  - Socket / Socket.Schema   -> a socket and its schemas, in declaration order;
-  - schema.addHubAction(cmd, *args, when=)  -> a hub function bound to the schema
-    (basic, or conditional on when=), its args the schema's value fields;
-  - schema.sendOnHubEvent(c, event)         -> a hub function bound to c's event
-    that sends the schema (fields take the event's values by name);
-  - c.onHubEvent(event, cmd, *args)         -> a hub function bound to c's event.
+  - Socket / Socket.Schema   -> a socket and its schemas, in declaration order
+    (LedSocket / MotorSocket / ButtonSocket are Sockets with fixed schemas);
+  - socket.addHandler(schema, fn) for an APP_TO_HUB schema, and a hub
+    component's setOn<Event>(fn)  -> fn compiled to a hub function
+    (code_hub.py), bound to the schema / event.
 
 set_declared() puts that into the project as generated items (they replace
 the previous ones, and any ordinary component the file now declares), so the
@@ -21,14 +20,17 @@ mode's stored state: sync() has nothing to regenerate. A file that cannot be
 executed keeps the previous items and reports its problem (with its line).
 
 stub() writes a new program from the components on screen, in three sections
-(App, Hub, Sockets: foldable # region blocks, titled between DIVIDER lines), or adds to an existing one
-the components it does not declare yet; Add puts a declaration in its section.
+(Common, App, Hub: foldable # region blocks, titled between DIVIDER lines), or
+adds to an existing one the components it does not declare yet; Add puts a
+declaration in its section. A hub led / motor / button gets the predefined
+socket of its type and its standard hub handlers, written out as Python.
 
 No Qt.
 """
 
 from __future__ import annotations
 
+import ast
 import itertools
 import re
 import sys
@@ -43,6 +45,7 @@ from ..engine.hardware import SLOT_KEY
 from ..engine.specs import APP_SPECS, HUB_SPECS, NONE
 from ..engine.variable import TYPE_NAMES
 from .base import GENERATED_KEY, Mode, is_generated, remove_generated
+from .code_hub import HubCodeError, compile_handler
 
 MARK = "#code"                  # on generated items: {"name": python name, ...}
 _module_ids = itertools.count(1)
@@ -95,6 +98,7 @@ class Declared:
     names: set = field(default_factory=set)  # every global name in the file
     hub_var: str | None = None
     app_var: str | None = None
+    type_sockets: dict = field(default_factory=dict)  # hub component type -> its predefined socket's name
 
 
 def declare(path: Path, data: dict) -> Declared:
@@ -117,13 +121,18 @@ def declare(path: Path, data: dict) -> Declared:
             names.setdefault(id(v), k)
     out.hub_var = names.get(id(ctx.hub)) if ctx.hub else None
     out.app_var = names.get(id(ctx.app)) if ctx.app else None
-    _Serialiser(ctx, names, data, out).run()
+    for sock in ctx.sockets:
+        for ctype, cls in A.PREDEFINED_SOCKETS.items():
+            if type(sock) is cls and id(sock) in names:
+                out.type_sockets.setdefault(ctype, names[id(sock)])
+    tree = ast.parse(Path(path).read_text(encoding="utf-8"), str(path))
+    _Serialiser(ctx, names, data, out, tree).run()
     return out
 
 
 class _Serialiser:
-    def __init__(self, ctx: A.Context, names: dict[int, str], data: dict, out: Declared):
-        self.ctx, self.names, self.out = ctx, names, out
+    def __init__(self, ctx: A.Context, names: dict[int, str], data: dict, out: Declared, tree: ast.Module):
+        self.ctx, self.names, self.out, self.tree = ctx, names, out, tree
         self.g = {GENERATED_KEY: CodeMode.name}
         self._fn_ids = [f for f in (data.get("hub") or {}).get("functions") or [] if not is_generated(f)]
         self.comp_json: dict[int, dict] = {}
@@ -161,9 +170,13 @@ class _Serialiser:
                 out.keys.add((side, c.type, c.id))
         for s in ctx.sockets:
             out.sockets.append(self.socket(s))
+        for c in ctx.components:
+            if c.SIDE == "hub" and c.handlers and not c.added:
+                self.problem(f"{self.name(c, repr(c))}: its handlers need it added to the hub")
         for c in hub_comps:
-            for event, cmd, args in c.hubEvents:
-                self.hub_event(c, event, cmd, args)
+            for event, fns in c.handlers.items():
+                for fn in fns:
+                    self.event_handler(c, event, fn)
 
     # ---------------------------------------------------------------- items
     def function(self, fn: dict) -> str:
@@ -178,12 +191,6 @@ class _Serialiser:
         if j is not None:
             j[MARK].setdefault("uses", []).append(text)
 
-    def target_ok(self, cmd: A.HubCommand, what: str) -> bool:
-        if not cmd.component.added:
-            self.problem(f"{what}: {self.name(cmd.component, repr(cmd.component))} is not added to the hub")
-            return False
-        return True
-
     def socket(self, s: A.Socket) -> dict:
         var = self.name(s, s.protocol)
         schemas = []
@@ -195,94 +202,46 @@ class _Serialiser:
             if sc.ack:
                 j["ack"] = True
             bindings = []
-            for cmd, args, when in sc.hubActions:
-                fid = self.hub_action(s, sc, cmd, args, when)
-                if fid is not None:
-                    nc = len(sc.commonArgs)
-                    refs = [{"commonArgsIndex": i} for i in range(nc)] + \
-                           [{"argsIndex": i} for i in range(len(sc.args))]
-                    bindings.append({"functionId": fid, **({"args": refs} if refs else {})})
+            if sc.direction == A.Schema.Direction.APP_TO_HUB:
+                for fn in sc.handlers:
+                    fid = self.schema_handler(s, sc, fn)
+                    if fid is not None:
+                        refs = [{"commonArgsIndex": i} for i in range(len(sc.commonArgs))] + \
+                               [{"argsIndex": i} for i in range(len(sc.args))]
+                        bindings.append({"functionId": fid, **({"args": refs} if refs else {})})
             if bindings:
                 j["functions"] = bindings
-            for comp, event in sc.hubSources:
-                self.hub_source(s, si, sc, comp, event)
             schemas.append(j)
         return {"protocol": s.protocol, "#name": var, **self.g, MARK: {"name": var},
                 "commonArgs": [f.json() for f in s.commonArgs], "schemas": schemas}
 
-    def hub_action(self, s: A.Socket, sc: A.Schema, cmd: A.HubCommand, args: tuple, when: dict) -> str | None:
-        label = f"{s.protocol} {sc.name}"
-        if not self.target_ok(cmd, label):
+    def compile(self, fn, params: list[tuple[str, str]], label: str):
+        """fn compiled to a hub function (added), or None with the problem reported."""
+        try:
+            done = compile_handler(self.tree, fn, params)
+        except HubCodeError as exc:
+            self.problem(f"{f'line {exc.line}: ' if exc.line else ''}{label}: {exc}")
             return None
-        fields = sc.fields
-        op = self._command_op(cmd, args, lambda a: sc.field(a) if isinstance(a, str) else None)
-        fn = {"#name": f"{label} → {cmd!r}".replace("<", "").replace(">", ""), "type": "basic",
-              **({"args": [{"#name": f.name, "type": f.type} for f in fields]} if fields else {})}
-        cond = ""
-        if when:
-            fn["type"] = "conditional"
-            fn["conditionBlock"] = {"conditionGroups": [{
-                "type": "if",
-                "conditions": [{"leftVar": {"argIndex": sc.field(k)}, "operator": "equal", "rightFixedVal": v}
-                               for k, v in when.items()],
-                **({"connectors": ["and"] * (len(when) - 1)} if len(when) > 1 else {}),
-                "onTrue": [op]}]}
-            cond = " if " + " and ".join(f"{k} = {v}" for k, v in when.items())
-        else:
-            fn["operationBlock"] = [op]
-        self.uses(cmd.component, f"{cmd.name} ← {label}{cond}")
-        return self.function(fn)
+        for comp, cmd, cond in done.commands:
+            if not comp.added:
+                self.problem(f"{label}: {self.name(comp, repr(comp))} is not added to the hub")
+                return None
+        fid = self.function(done.function)
+        for comp, cmd, cond in done.commands:
+            self.uses(comp, f"{cmd} ← {label}{f' if {cond}' if cond and cond != 'else' else ''}")
+        return fid
 
-    def hub_source(self, s: A.Socket, si: int, sc: A.Schema, comp: A.HubComponent, event: str) -> None:
-        label = f"{s.protocol} {sc.name}"
-        if not comp.added:
-            self.problem(f"{label}: {self.name(comp, repr(comp))} is not added to the hub")
-            return
+    def schema_handler(self, s: A.Socket, sc: A.Schema, fn) -> str | None:
+        return self.compile(fn, [(f.name, f.type) for f in sc.fields], f"{s.protocol} {sc.name}")
+
+    def event_handler(self, comp: A.HubComponent, event: str, fn) -> None:
         ev = comp.event_spec(event)
-        refs = []
-        for f in sc.fields:
-            if f.name in ev.out_names:
-                refs.append({"argIndex": ev.out_names.index(f.name)})
-            elif f.name == "id":
-                refs.append({"fixedVal": comp.id})
-            else:
-                self.problem(f"{label}: field {f.name!r} is not a value of {comp!r} {event} "
-                             f"(it has: {', '.join(ev.out_names) or 'none'})")
-                return
-        fid = self.function({
-            "#name": f"{comp!r} {event} → {label}".replace("<", "").replace(">", ""), "type": "basic",
-            **self._event_args(ev),
-            "operationBlock": [{"type": "message", "protocol": s.protocol, "schema": si, "args": refs}]})
-        self._bind_event(comp, ev, fid)
-        self.uses(comp, f"{event} → {label}")
-
-    def hub_event(self, comp: A.HubComponent, event: str, cmd: A.HubCommand, args: tuple) -> None:
-        if not comp.added:
-            return                                  # reported as never added
         label = f"{self.name(comp, repr(comp))} {event}"
-        if not self.target_ok(cmd, label):
+        fid = self.compile(fn, [(n, TYPE_NAMES[t]) for n, t in zip(ev.out_names, ev.out_types)], label)
+        if fid is None:
             return
-        ev = comp.event_spec(event)
-        op = self._command_op(cmd, args, lambda a: ev.out_names.index(a)
-                              if isinstance(a, str) and a in ev.out_names else None)
-        fid = self.function({"#name": f"{comp!r} {event} → {cmd!r}".replace("<", "").replace(">", ""),
-                             "type": "basic", **self._event_args(ev), "operationBlock": [op]})
         self._bind_event(comp, ev, fid)
-        self.uses(comp, f"{event} → {cmd!r}".replace("<", "").replace(">", ""))
-        if cmd.component is not comp:
-            self.uses(cmd.component, f"{cmd.name} ← {label}")
-
-    @staticmethod
-    def _command_op(cmd: A.HubCommand, args: tuple, arg_index) -> dict:
-        op = {"type": "command", "componentType": cmd.component.type, "componentId": cmd.component.id,
-              "commandId": cmd.spec.id}
-        if args:
-            refs = []
-            for a in args:
-                i = arg_index(a)
-                refs.append({"argIndex": i} if i is not None else {"fixedVal": a})
-            op["inArgs"] = refs
-        return op
+        self.uses(comp, f"{event} → {getattr(fn, '__name__', 'handler')}")
 
     @staticmethod
     def _event_args(ev) -> dict:
@@ -327,33 +286,36 @@ def set_declared(data: dict, d: Declared) -> None:
 # ------------------------------------------------------------------ stub
 HEADER = '''"""BrixBot program (Code mode).
 
-The app runs this file to learn the project: the hub components, the sockets
-and the app components it declares. Callbacks run in the app and must return
-quickly; use after(ms, fn) / every(ms, fn) for later work and log(...) to print.
+One program, run by two machines:
+  Common  the sockets and the hub components both sides use;
+  App     app components and callbacks, run by the app in Python (callbacks
+          must return quickly; use after(ms, fn) / every(ms, fn) for later
+          work and log(...) to print);
+  Hub     hub-only components and hub handlers, compiled to hub functions:
+          straight statements or one if / elif / else, comparisons of the
+          handler's parameters, hub component commands, socket.write(...).
+A hub component's command, e.g. ledA.on(), sends a message when an app
+callback calls it, and drives the hardware when a hub handler does.
 """
 
 from brixbot import *
 
 '''
 
-SOCKET_EXAMPLE = """# Sockets carry messages between app and hub. For example, to turn a hub led on:
-#   ledSocket = Socket("LEDS0")
-#   ledOn = Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB,
-#                         [VariableType("id", VariableType.Type.CHAR)],
-#                         [VariableType("cmd", VariableType.Type.CHAR, "1")])
-#   ledOn.addHubAction(ledA.on, when={"id": "A"})    # what the hub does when it arrives
-#   ledSocket.addSchema(ledOn)
-#   ledA.setSchema("on", ledOn)                      # then ledA.on() in a callback sends it"""
+SOCKET_EXAMPLE = """# Your own socket: Socket("XXXX0", schemas=[Socket.Schema(...), ...]). A hub component
+# given socket=... sends the schema named after each command (ledA.on() -> "on");
+# setSchema(command, schema) maps any other. Add > Socket writes a skeleton."""
 
-# The program's sections, in file order. Sockets come last: they use the hub
-# components and the app callbacks. (Callbacks may name hub components and
-# schemas declared further down: they only run later.) Each section is a
-# "# region <title>" ... "# endregion" block, which editors fold, with its
-# title between two DIVIDER lines.
+HUB_PLACEHOLDER = "# hub handlers: def ...(...), then socket.addHandler(...) / component.setOn...(...)"
+
+# The program's sections, in file order. Each is a "# region <title>" ...
+# "# endregion" block, which editors fold, with its title between two DIVIDER
+# lines. Common comes first: the other two use its sockets and components.
 DIVIDER = "#" + "-" * 68
-SECTIONS = {"app": "App", "hub": "Hub", "sockets": "Sockets"}
+SECTIONS = {"common": "Common", "app": "App", "hub": "Hub"}
 ENDREGION = "# endregion"
 _DIVIDER_RE = r"#-{20,}[ \t]*"
+_SOCKET_NAMES = {"led": "ledsSocket", "motor": "motorsSocket", "button": "buttonsSocket"}
 
 
 def _banner(section: str) -> str:
@@ -388,27 +350,99 @@ def _ordinary(data: dict, side: str, generated: bool = False) -> list[dict]:
             if isinstance(c, dict) and (generated or not is_generated(c))]
 
 
+def _cap(name: str) -> str:
+    return name[0].upper() + name[1:]
+
+
+def predefined_schemas(ctype: str) -> list[A.Schema]:
+    """The schemas of a hub component type's predefined socket ([] when it has none)."""
+    cls = A.PREDEFINED_SOCKETS.get(ctype)
+    if cls is None:
+        return []
+    old = A.set_context(A.Context())
+    try:
+        return cls().schemas
+    finally:
+        A.set_context(old)
+
+
+def _standard_handlers(ctype: str, name: str, cid: str, sock: str) -> list[str]:
+    """The hub handlers a component with its predefined socket needs: an APP_TO_HUB
+    schema runs the command of its name; a hub event sends the HUB_TO_APP schema of
+    its name."""
+    out = []
+    spec = HUB_SPECS[ctype]
+    for sc in predefined_schemas(ctype):
+        params = [f.name for f in sc.fields]
+        if sc.direction == A.Schema.Direction.APP_TO_HUB:
+            fn = f"{name}_on{_cap(sc.name)}"
+            out.append(f"def {fn}({', '.join(params)}):\n    if {params[0]} == {cid!r}:\n"
+                       f"        {name}.{sc.name}({', '.join(params[1:])})\n\n\n"
+                       f"{sock}.addHandler({sc.name!r}, {fn})")
+        else:
+            ev = next((e for e in spec.events if e.name == sc.name), None)
+            if ev is None:
+                continue
+            fn = f"{name}_on{_cap(ev.name)}"
+            values = ", ".join(n if n in ev.out_names else repr(cid) for n in params)
+            out.append(f"def {fn}({', '.join(ev.out_names)}):\n"
+                       f"    {sock}.write({sc.name!r}, False{', ' + values if values else ''})\n\n\n"
+                       f"{name}.setOn{_cap(ev.name)}({fn})")
+    return out
+
+
+def _app_handlers(ctype: str, sock: str) -> list[str]:
+    """App callbacks for a new predefined socket's HUB_TO_APP schemas."""
+    out = []
+    for sc in predefined_schemas(ctype):
+        if sc.direction == A.Schema.Direction.HUB_TO_APP:
+            fn = f"{sock}_on{_cap(sc.name)}"
+            out.append(f"def {fn}({', '.join(f.name for f in sc.fields)}):\n    pass\n\n\n"
+                       f"{sock}.addHandler({sc.name!r}, {fn})")
+    return out
+
+
 def stub(data: dict, source: str | None = None, declared: Declared | None = None,
          generated: bool = False) -> str:
-    """A new program declaring the components on screen, in the App / Hub / Sockets
+    """A new program declaring the components on screen, in the Common / App / Hub
     sections, or (source given, with declared = declare() of it) source plus the
     components it does not declare yet, each put in its section. Nothing already
     written is changed. generated: also the components an earlier program declared
-    (a new program replacing one that no longer runs)."""
+    (a new program replacing one that no longer runs).
+
+    A hub led / motor / button goes in Common with the predefined socket of its
+    type (made when the file has none), and its standard handlers go in Hub."""
     have = declared.keys if declared else set()
     taken = set(declared.names) if declared else set()
     hub_var = (declared.hub_var if declared else None)
     app_var = (declared.app_var if declared else None)
-    blocks: dict[str, list[str]] = {"hub": [], "app": []}
+    type_sockets = dict(declared.type_sockets) if declared else {}
+    protocols = [s for s in data.get("sockets") or [] if isinstance(s, dict)
+                 and (source is not None or not is_generated(s))]
+    blocks: dict[str, list[str]] = {"common": [], "app": [], "hub": []}
 
-    def var(side: str, c: dict) -> str:
-        base = f"{c['type']}{c['id']}"
-        if base in taken:
-            base = f"{side}{c['type'][0].upper()}{c['type'][1:]}{c['id']}"
+    def var(base: str) -> str:
         name, n = base, 2
         while name in taken:
             name, n = f"{base}_{n}", n + 1
         taken.add(name)
+        return name
+
+    def comp_var(side: str, c: dict) -> str:
+        base = f"{c['type']}{c['id']}"
+        return var(f"{side}{_cap(c['type'])}{c['id']}" if base in taken else base)
+
+    def socket_for(ctype: str) -> str:
+        if ctype in type_sockets:
+            return type_sockets[ctype]
+        cls = A.PREDEFINED_SOCKETS[ctype]
+        default = cls.__init__.__defaults__[0]
+        used = {s.get("protocol") for s in protocols}
+        proto = default if default not in used else templates.free_protocol(protocols)
+        protocols.append({"protocol": proto})
+        name = type_sockets[ctype] = var(_SOCKET_NAMES[ctype])
+        blocks["common"].append(f"{name} = {cls.__name__}({proto!r})")
+        blocks["app"].extend(_app_handlers(ctype, name))
         return name
 
     for side, specs in (("hub", HUB_SPECS), ("app", APP_SPECS)):
@@ -416,37 +450,53 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
             key = (side, c.get("type"), str(c.get("id")))
             if key in have or c.get("type") not in specs:
                 continue
-            name = var(side, c)
+            name = comp_var(side, c)
             args = [repr(str(c["id"]))]
             if side == "hub" and isinstance(c.get(SLOT_KEY), int):
                 args.append(f"hwSlot={c[SLOT_KEY]}")
             for a in c.get("args") or []:
                 if isinstance(a, dict) and a.get("key") in specs[c["type"]].init_args and a.get("value") is not None:
                     args.append(f"{a['key']}={a['value']!r}")
-            parts = [f"{name} = {A.class_for(side, c['type'])}({', '.join(args)})\n{{{side}}}.addComponent({name})"]
+            sock = socket_for(c["type"]) if side == "hub" and c["type"] in A.PREDEFINED_SOCKETS else None
+            if sock:
+                args.append(f"socket={sock}")
+            decl = f"{name} = {A.class_for(side, c['type'])}({', '.join(args)})\n{{{side}}}.addComponent({name})"
             if side == "app":                       # the component, then its callbacks
+                parts = [decl]
                 for ev in specs[c["type"]].events:
-                    cb = f"{name}_on{ev.name[0].upper()}{ev.name[1:]}"
-                    params = ", ".join(ev.out_names)
-                    parts.append(f"def {cb}({params}):\n    pass\n\n\n"
-                                 f"{name}.setOn{ev.name[0].upper()}{ev.name[1:]}({cb})")
-            blocks[side].append("\n\n\n".join(parts))
+                    cb = f"{name}_on{_cap(ev.name)}"
+                    parts.append(f"def {cb}({', '.join(ev.out_names)}):\n    pass\n\n\n"
+                                 f"{name}.setOn{_cap(ev.name)}({cb})")
+                blocks["app"].append("\n\n\n".join(parts))
+            elif sock:                              # Common; its standard handlers in Hub
+                blocks["common"].append(decl)
+                blocks["hub"].extend(_standard_handlers(c["type"], name, str(c["id"]), sock))
+            else:
+                blocks["hub"].append(decl)
 
     def fill(text: str) -> str:
         return text.replace("{hub}", hub_var or "hub").replace("{app}", app_var or "app")
 
-    def text_of(side: str, var_line: str | None) -> str:
-        return fill("\n\n\n".join(([var_line] if var_line else []) + blocks[side]))
+    def text_of(section: str, head: list[str]) -> str:
+        return fill("\n\n\n".join(head + blocks[section]))
 
     if source is None:
-        app = text_of("app", "app = App()") + ('\n\n\ndef onStart():\n    log("running")\n\n\n'
-                                              "app.setOnStart(onStart)")
-        out = [HEADER.rstrip("\n"), _section("app", app), _section("hub", text_of("hub", "hub = Hub()")),
-               _section("sockets", SOCKET_EXAMPLE)]
+        common = text_of("common", ["hub = Hub()\napp = App()", SOCKET_EXAMPLE])
+        app = text_of("app", []) + ("\n\n\n" if blocks["app"] else "") + \
+            'def onStart():\n    log("running")\n\n\napp.setOnStart(onStart)'
+        hub = text_of("hub", []) or HUB_PLACEHOLDER
+        out = [HEADER.rstrip("\n"), _section("common", common), _section("app", app), _section("hub", hub)]
         return "\n\n\n".join(out) + "\n"
-    for side, have_var, line in (("app", app_var, "app = App()"), ("hub", hub_var, "hub = Hub()")):
-        if blocks[side]:
-            source = _insert(source, side, text_of(side, None if have_var else line))
+    head = []
+    if (blocks["common"] or blocks["hub"]) and not hub_var:
+        head.append("hub = Hub()")
+    if blocks["app"] and not app_var:
+        head.append("app = App()")
+    if head:
+        blocks["common"].insert(0, "\n".join(head))
+    for section in ("common", "app", "hub"):
+        if blocks[section]:
+            source = _insert(source, section, text_of(section, []))
     return source
 
 
@@ -455,39 +505,44 @@ def add_declaration(source: str, declared: Declared, side: str, ctype: str, data
     and the given hardware slot (a hub component)."""
     comps = (data.get(side) or {}).get("components") or []
     c = templates.new_component(side, ctype, comps, slot)
-    return stub({side: {"components": [c]}}, source, declared)
+    return stub({side: {"components": [c]}, "sockets": data.get("sockets") or []}, source, declared)
 
 
 def add_socket_declaration(source: str, declared: Declared, data: dict) -> str:
-    """source plus a socket skeleton (Add > Socket in Code mode): a free protocol and one
-    APP_TO_HUB schema, payload <id>1, with what to fill in as comments. It declares as it is."""
+    """source plus a socket skeleton (Add > Socket in Code mode): in Common a free
+    protocol and its schema list (one APP_TO_HUB schema, payload <id>1), in Hub a
+    commented handler, with what to fill in as comments. It declares as it is."""
     proto = templates.free_protocol([s for s in data.get("sockets") or [] if isinstance(s, dict)])
     first = proto[:4].lower() + proto[4:]           # SOCKA -> sockA
     base, n = first, 2
-    while f"{base}Socket" in declared.names or f"{base}Schema" in declared.names:
+    while f"{base}Socket" in declared.names or f"{base}Schemas" in declared.names:
         base, n = f"{first}_{n}", n + 1
-    sock, schema = f"{base}Socket", f"{base}Schema"
-    hub_comp, command = "<hub component>", "<command>"
+    sock, schemas = f"{base}Socket", f"{base}Schemas"
+    hub_comp, command, hub_id = "<hub component>", "<command>", "<id>"
     for c in (data.get("hub") or {}).get("components") or []:
         mark = c.get(MARK) if isinstance(c, dict) else None
         spec = HUB_SPECS.get(c.get("type")) if isinstance(c, dict) else None
         cmd = next((k for k in spec.commands if k.ret_type == NONE and k.num_in == 0), None) if spec else None
         if isinstance(mark, dict) and cmd is not None:
-            hub_comp, command = mark["name"], cmd.name
-            hub_id = c.get("id")
+            hub_comp, command, hub_id = mark["name"], cmd.name, c.get("id")
             break
-    else:
-        hub_id = "<id>"
-    text = f'''{sock} = Socket("{proto}")
-{schema} = Socket.Schema("message", Socket.Schema.Direction.APP_TO_HUB,   # or HUB_TO_APP
-        [VariableType("id", VariableType.Type.CHAR)],             # common args (the same for all the socket's schemas)
-        [VariableType("cmd", VariableType.Type.CHAR, "1")],       # constant args
-        [])                                                       # args, e.g. VariableType("percent", VariableType.Type.UINT8)
-# {schema}.addHubAction({hub_comp}.{command}, when={{"id": {hub_id!r}}})   # what the hub does when it arrives
-# {hub_comp}.setSchema("{command}", {schema})                        # then {hub_comp}.{command}() in a callback sends it
-# (HUB_TO_APP: {schema}.sendOnHubEvent(<hub component>, "<event>") and {schema}.addHandler(<function>))
-{sock}.addSchema({schema})'''
-    return _insert(source, "sockets", text)
+    common = (
+        f'{schemas} = [\n'
+        f'    Socket.Schema("message", Socket.Schema.Direction.APP_TO_HUB,   # or HUB_TO_APP\n'
+        f'        [VariableType("id", VariableType.Type.CHAR)],             # common args (shared by the socket\'s schemas)\n'
+        f'        [VariableType("cmd", VariableType.Type.CHAR, "1")],       # constant args\n'
+        f'        []),                                                      # args, e.g. VariableType("percent", VariableType.Type.UINT8)\n'
+        f']\n'
+        f'{sock} = Socket("{proto}", schemas={schemas})\n'
+        f'# {hub_comp}.setSchema("{command}", {sock}.schema("message"))   # then {hub_comp}.{command}() in a callback sends it')
+    hub = (
+        f'# def {sock}_onMessage(id):                     # runs on the hub when "message" arrives\n'
+        f'#     if id == {hub_id!r}:\n'
+        f'#         {hub_comp}.{command}()\n'
+        f'# {sock}.addHandler("message", {sock}_onMessage)\n'
+        f'# (HUB_TO_APP: send it from a hub handler, {sock}.write("message", False, id),\n'
+        f'#  and handle it in the app with {sock}.addHandler("message", <function>))')
+    return _insert(_insert(source, "common", common), "hub", hub)
 
 
 # ------------------------------------------------------------------ mode

@@ -19,52 +19,38 @@ from brixbot import *
 ID_LED_GREEN = 'G'
 ID_SWITCH_A = 'A'
 
+# Common
 hub = Hub()
 app = App()
 
-ledSocket = Socket("LEDS0", rollCode=345)
+ledSocket = LedSocket("LEDS0", rollCode=345)
+motorSocket = MotorSocket("MOTR0")
+buttonSocket = ButtonSocket("BUTN0")
 
-ledGreen = Led(ID_LED_GREEN, hwSlot=0)
-motorA = Motor('A')
-buttonA = HubButton('A')
+ledGreen = Led(ID_LED_GREEN, hwSlot=0, socket=ledSocket)
+motorA = Motor('A', socket=motorSocket)
+buttonA = HubButton('A', socket=buttonSocket)
+hub.addComponent(ledGreen)
+hub.addComponent(motorA)
+hub.addComponent(buttonA)
+
+# App
 switchA = Switch(ID_SWITCH_A)
 dialA = PercentDial('A')
 lampA = Indicator('A')
 
-ledOnSchema = Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB,
-        [VariableType("id", VariableType.Type.CHAR)],
-        [VariableType("onCmd", VariableType.Type.CHAR, "1")], None)
-ledOnSchema.addHubAction(ledGreen.on, when={"id": ID_LED_GREEN})
-ledSocket.addSchema(ledOnSchema)
-ledGreen.setSchema("on", ledOnSchema)
-
-ledFlashEndSchema = Socket.Schema("flashEnd", Socket.Schema.Direction.HUB_TO_APP,
-        [VariableType("id", VariableType.Type.CHAR)], [VariableType("cmd", VariableType.Type.CHAR, "E")], None)
-ledFlashEndSchema.sendOnHubEvent(ledGreen, "flashComplete")
-ledSocket.addSchema(ledFlashEndSchema)
-
-motorSocket = Socket("MOTR0")
-percentSchema = Socket.Schema("percent", Socket.Schema.Direction.APP_TO_HUB, None,
-        [VariableType("cmd", VariableType.Type.CHAR, "P")], [VariableType("percent", VariableType.Type.UINT8)])
-percentSchema.addHubAction(motorA.setPercent, "percent")
-percentSchema.addHubAction(motorA.setDirection, "F")
-motorSocket.addSchema(percentSchema)
-motorA.setSchema("setPercent", percentSchema)
-
-buttonA.onHubEvent("press", ledGreen.off)
-
 done = []
 
-def flashEnd(id):
+def pressed(id):
     done.append(id)
     lampA.on()
-    log("flash done", id, lampA.get())
+    log("pressed", id, lampA.get())
 
-ledFlashEndSchema.addHandler(flashEnd)
+buttonSocket.addHandler("press", pressed)
 
 def switchA_onChange(id, on):
     if on:
-        ledGreen.on()
+        ledGreen.on()           # app: sends LEDS0 on
     raise ValueError("boom")
 
 def dialA_onChange(id, value):
@@ -76,13 +62,31 @@ def onStart():
 switchA.setOnChange(switchA_onChange)
 dialA.setOnChange(dialA_onChange)
 app.setOnStart(onStart)
-
-hub.addComponent(ledGreen)
-hub.addComponent(motorA)
-hub.addComponent(buttonA)
 app.addComponent(switchA)
 app.addComponent(dialA)
 app.addComponent(lampA)
+
+# Hub
+def ledGreen_onOn(id):
+    if id == ID_LED_GREEN:
+        ledGreen.on()
+
+ledSocket.addHandler("on", ledGreen_onOn)
+
+def motorA_onSetPercent(id, percent):
+    if percent == 0:
+        motorA.setDirection('I')
+    else:
+        motorA.setPercent(percent)
+        motorA.setDirection('F')
+
+motorSocket.addHandler("setPercent", motorA_onSetPercent)
+
+def buttonA_onPress(id):
+    buttonSocket.write("press", False, id)
+    ledGreen.off()
+
+buttonA.setOnPress(buttonA_onPress)
 '''
 
 
@@ -119,20 +123,60 @@ def test_declare_makes_a_verified_project(tmp_path):
     assert [(c["type"], c["id"]) for c in d["hub"]["components"]] == [("led", "G"), ("motor", "A"), ("button", "A")]
     assert [(c["type"], c["id"]) for c in d["app"]["components"]] == [
         ("switch", "A"), ("percentDial", "A"), ("indicator", "A")]
-    assert [s["protocol"] for s in d["sockets"]] == ["LEDS0", "MOTR0"]
+    assert [s["protocol"] for s in d["sockets"]] == ["LEDS0", "MOTR0", "BUTN0"]
     assert all(is_generated(x) for x in d["hub"]["components"] + d["hub"]["functions"] + d["sockets"])
-    fns = d["hub"]["functions"]
-    on = next(f for f in fns if f["type"] == "conditional")
-    cond = on["conditionBlock"]["conditionGroups"][0]
-    assert cond["conditions"] == [{"leftVar": {"argIndex": 0}, "operator": "equal", "rightFixedVal": "G"}]
+    fns = {f["#name"]: f for f in d["hub"]["functions"]}
+    on = fns["ledGreen_onOn"]
+    assert on["type"] == "conditional"
+    assert on["conditionBlock"]["conditionGroups"] == [{
+        "type": "if", "conditions": [{"leftVar": {"argIndex": 0}, "rightFixedVal": "G", "operator": "equal"}],
+        "onTrue": [{"type": "command", "componentType": "led", "componentId": "G", "commandId": 1}]}]
     assert d["sockets"][0]["schemas"][0]["functions"] == [{"functionId": on["id"], "args": [{"commonArgsIndex": 0}]}]
+    motor = fns["motorA_onSetPercent"]["conditionBlock"]["conditionGroups"]
+    assert [g["type"] for g in motor] == ["if", "else"] and len(motor[1]["onTrue"]) == 2
+    assert d["sockets"][1]["schemas"][0]["functions"][0]["args"] == [{"commonArgsIndex": 0}, {"argsIndex": 0}]
+    press = fns["buttonA_onPress"]
+    assert press["operationBlock"][0] == {"type": "message", "protocol": "BUTN0", "schema": 0,
+                                          "args": [{"argIndex": 0}]}
     led = d["hub"]["components"][0]
     assert led["hwSlot"] == 0 and led["#code"]["name"] == "ledGreen"
-    assert led["#code"]["uses"] == ["on ← LEDS0 on if id = G", "flashComplete → LEDS0 flashEnd", "off ← buttonA press"]
-    assert [e["eventId"] for e in d["hub"]["components"][2]["events"]] == [1]          # button press
+    assert led["#code"]["uses"] == ["on ← LEDS0 on if id == ID_LED_GREEN", "off ← buttonA press"]
+    assert d["hub"]["components"][1]["#code"]["uses"] == [
+        "setDirection ← MOTR0 setPercent if percent == 0", "setPercent ← MOTR0 setPercent",
+        "setDirection ← MOTR0 setPercent"]
+    assert d["hub"]["components"][2]["events"] == [
+        {"eventId": 1, "functions": [{"functionId": press["id"], "args": [{"outArgIndex": 0}]}]}]
     assert d["app"]["components"][0]["#code"]["uses"] == ["change → switchA_onChange"]
-    assert len(d["sockets"][1]["schemas"][0]["functions"]) == 2                          # setPercent, setDirection
     assert "#" not in p.generate()
+
+
+def test_a_plain_socket_with_its_own_schemas_works_like_a_predefined_one(tmp_path):
+    schemas = """ledSchemas = [
+    Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB, [VariableType("id", VariableType.Type.CHAR)],
+                  [VariableType("cmd", VariableType.Type.CHAR, "1")]),
+    Socket.Schema("off", Socket.Schema.Direction.APP_TO_HUB, [VariableType("id", VariableType.Type.CHAR)],
+                  [VariableType("cmd", VariableType.Type.CHAR, "0")]),
+    Socket.Schema("flash", Socket.Schema.Direction.APP_TO_HUB, [VariableType("id", VariableType.Type.CHAR)],
+                  [VariableType("cmd", VariableType.Type.CHAR, "F")],
+                  [VariableType("onPeriods", VariableType.Type.UINT8),
+                   VariableType("offPeriods", VariableType.Type.UINT8),
+                   VariableType("numFlashes", VariableType.Type.UINT8)]),
+]
+ledSocket = Socket("LEDS0", schemas=ledSchemas, rollCode=345)"""
+    plain = PROGRAM.replace('ledSocket = LedSocket("LEDS0", rollCode=345)', schemas)
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    doc_a, declared_a, path_a = code_doc(tmp_path / "a")
+    doc_b, declared_b, path_b = code_doc(tmp_path / "b", plain)
+    assert declared_b.problems == []
+    assert Project(doc_a.data).generate() == Project(doc_b.data).generate()
+    frames = []
+    for doc, path in ((doc_a, path_a), (doc_b, path_b)):
+        app, run, sent, logs, errs = started(doc, path)
+        app.resolve("switch", "A").user_set(True)
+        frames.append(sent)
+        run.stop()
+    assert frames == [["LEDS0:G1"], ["LEDS0:G1"]]
 
 
 def test_declared_items_replace_the_old_ones_and_ordinary_copies(tmp_path):
@@ -151,12 +195,15 @@ def test_declared_items_replace_the_old_ones_and_ordinary_copies(tmp_path):
 
 
 @pytest.mark.parametrize("bad,problem", [
-    ("ledGreen.setSchema('blink', ledOnSchema)", "has no command 'blink'"),
-    ("ledOnSchema.addHubAction(motorA.setPercent)", "takes 1 value(s), got 0"),
-    ("ledFlashEndSchema.addHubAction(ledGreen.on)", "addHubAction needs a APP_TO_HUB schema"),
+    ("ledGreen.setSchema('blink', ledSocket.schema('on'))", "has no command 'blink'"),
+    ("ledSocket.addHandler('blink', print)", "LEDS0 has no schema 'blink' (schemas: on, off, flash)"),
     ("Socket('TOO_LONG')", "five chars"),
-    ("ledSocket.addSchema(percentSchema)", "already in socket MOTR0"),
-    ("Led('G')\nhub.addComponent(_)", "NameError"),
+    ("Socket('XXXX0', schemas=ledSocket)", "schemas= takes a list"),
+    ("ledSocket.addSchema(motorSocket.schema('setPercent'))", "already in socket MOTR0"),
+    ("Socket('XXXX0', schemas=[Socket.Schema('a', Socket.Schema.Direction.APP_TO_HUB, "
+     "[VariableType('id', VariableType.Type.CHAR)]), Socket.Schema('b', Socket.Schema.Direction.APP_TO_HUB, "
+     "[VariableType('who', VariableType.Type.CHAR)])])", "other common args"),
+    ("Led('G', socket=ledSchemas)", "NameError"),
 ])
 def test_declare_errors_have_their_line(tmp_path, bad, problem):
     src = PROGRAM.replace("done = []", bad + "\ndone = []")
@@ -167,11 +214,16 @@ def test_declare_errors_have_their_line(tmp_path, bad, problem):
     assert any(problem in e for e in Project(doc.data).verify().errors)       # shown as a verify error
 
 
-def test_common_args_must_agree_and_components_must_be_added(tmp_path):
-    src = PROGRAM.replace('[VariableType("id", VariableType.Type.CHAR)], [VariableType("cmd", VariableType.Type.CHAR, "E")]',
-                          '[VariableType("who", VariableType.Type.CHAR)], [VariableType("cmd", VariableType.Type.CHAR, "E")]')
-    _, declared, _ = code_doc(tmp_path, src)
-    assert "other common args" in declared.problems[0]
+def test_a_hub_handler_the_hub_cannot_run_is_a_problem_with_its_line(tmp_path):
+    src = PROGRAM.replace("    if id == ID_LED_GREEN:", "    if id.strip() == ID_LED_GREEN:")
+    doc, declared, _ = code_doc(tmp_path, src)
+    line = src.splitlines().index("    if id.strip() == ID_LED_GREEN:") + 1
+    assert not declared.failed and len(declared.problems) == 1
+    assert declared.problems[0].startswith(f"line {line}: LEDS0 on: ledGreen_onOn: .strip() can't run on the hub")
+    assert not Project(doc.data).verify().ok
+
+
+def test_components_must_be_added(tmp_path):
     _, declared, _ = code_doc(tmp_path, PROGRAM.replace("hub.addComponent(motorA)\n", ""))
     assert not declared.failed
     assert "motorA is never added (hub.addComponent)" in declared.problems
@@ -204,8 +256,12 @@ def screen_doc():
 def test_stub_declares_the_components_on_screen(tmp_path):
     doc = screen_doc()
     text = C.stub(doc.data)
-    assert "ledA = Led('A', hwSlot=1)\nhub.addComponent(ledA)" in text
-    assert "buttonA = HubButton('A')" in text and "appButtonA = AppButton('A')" in text
+    assert "ledsSocket = LedSocket('LEDS0')" in text and "buttonsSocket = ButtonSocket('BUTN0')" in text
+    assert "ledA = Led('A', hwSlot=1, socket=ledsSocket)\nhub.addComponent(ledA)" in text
+    assert "buttonA = HubButton('A', socket=buttonsSocket)" in text and "appButtonA = AppButton('A')" in text
+    assert "def ledA_onOn(id):\n    if id == 'A':\n        ledA.on()\n\n\nledsSocket.addHandler('on', ledA_onOn)" in text
+    assert "def buttonA_onRelease(id, duration_mS):\n    buttonsSocket.write('release', False, id, duration_mS)" in text
+    assert "buttonsSocket.addHandler('press', buttonsSocket_onPress)" in text
     assert "switchA = Switch('A', onText='go')" in text
     assert "def switchA_onChange(id, on):" in text and "switchA.setOnChange(switchA_onChange)" in text
     assert "def appButtonA_onRelease(id, duration_mS):" in text
@@ -223,23 +279,32 @@ def test_stub_declares_the_components_on_screen(tmp_path):
 def test_stub_writes_sections_and_adds_into_them(tmp_path):
     doc = screen_doc()
     text = C.stub(doc.data)
-    banners = [text.index(f"{C.DIVIDER}\n# region {t}\n{C.DIVIDER}\n") for t in ("App", "Hub", "Sockets")]
+    banners = [text.index(f"{C.DIVIDER}\n# region {t}\n{C.DIVIDER}\n") for t in ("Common", "App", "Hub")]
     assert banners == sorted(banners)
-    app, hub, sockets = text[banners[0]:banners[1]], text[banners[1]:banners[2]], text[banners[2]:]
-    assert "app = App()" in app and "switchA_onChange" in app and "Led(" not in app
-    assert "hub = Hub()" in hub and "ledA = Led('A', hwSlot=1)" in hub and "Switch(" not in hub
-    assert "Socket(" in sockets
+    common, app, hub = text[banners[0]:banners[1]], text[banners[1]:banners[2]], text[banners[2]:]
+    assert "hub = Hub()\napp = App()" in common and "LedSocket(" in common and "ledA = Led(" in common
+    assert "switchA_onChange" in app and "buttonsSocket_onPress" in app and "Led(" not in app
+    assert "def ledA_onOn(id):" in hub and "buttonA.setOnPress(buttonA_onPress)" in hub and "Switch(" not in hub
     path = tmp_path / "robot.py"
     path.write_text(text)
+    hub_at = lambda t: t.index(C.DIVIDER + "\n# region Hub")
+    app_at = lambda t: t.index(C.DIVIDER + "\n# region App")
     added = C.add_declaration(text, C.declare(path, doc.data), "app", "switch", doc.data)
-    assert added.index("switchB = Switch('B')") < added.index(C.DIVIDER + "\n# region Hub")
+    assert app_at(added) < added.index("switchB = Switch('B')") < hub_at(added)
     added = C.add_declaration(added, C.declare(path, doc.data), "hub", "led", doc.data)
-    assert added.index(C.DIVIDER + "\n# region Hub") < added.index("ledB = Led('B')") < added.index(C.DIVIDER + "\n# region Sockets")
+    assert added.index("ledB = Led('B', socket=ledsSocket)") < app_at(added)        # Common, the socket it has
+    assert added.count("LedSocket(") == 1 and hub_at(added) < added.index("def ledB_onOn(id):")
+    added = C.add_declaration(added, C.declare(path, doc.data), "hub", "timer", doc.data)
+    assert hub_at(added) < added.index("timerA = HubTimer('A')")                  # hub only: Hub
     added = C.add_socket_declaration(added, C.declare(path, doc.data), doc.data)
-    assert added.rstrip().endswith("sockASocket.addSchema(sockASchema)\n\n" + C.ENDREGION)
+    assert app_at(added) > added.index('sockASocket = Socket("SOCKA", schemas=sockASchemas)')
+    assert added.rstrip().endswith("<function>))\n\n" + C.ENDREGION)
     assert added.count(C.ENDREGION) == 3
     path.write_text(added)
-    assert C.declare(path, doc.data).problems == []
+    declared = C.declare(path, doc.data)
+    assert declared.problems == []
+    doc.apply("declare", lambda d: C.set_declared(d, declared))
+    assert Project(doc.data).verify().ok, Project(doc.data).verify().errors
 
 
 def test_stub_adds_only_what_is_missing(tmp_path):
@@ -249,26 +314,26 @@ def test_stub_adds_only_what_is_missing(tmp_path):
     path.write_text(mine)
     more = C.stub(doc.data, mine, C.declare(path, doc.data))
     assert more.startswith(mine) and more.count("Led(") == 1
-    assert "h.addComponent(buttonA)" in more and "app = App()" in more
+    assert "h.addComponent(buttonA)" in more and "app = App()" in more and "ButtonSocket(" in more
     path.write_text(more)
     assert C.declare(path, doc.data).problems == []
     added = C.add_declaration(more, C.declare(path, doc.data), "hub", "led", doc.data)
-    assert "ledB = Led('B')" in added
+    assert "ledB = Led('B', socket=ledsSocket)" in added and "ledsSocket = LedSocket('LEDS0')" in added
 
 
 def test_socket_skeleton_declares_as_it_is(tmp_path):
     doc, declared, path = code_doc(tmp_path)
     text = C.add_socket_declaration(PROGRAM, declared, doc.data)
-    assert 'sockASocket = Socket("SOCKA")' in text
-    assert '# sockASchema.addHubAction(ledGreen.on, when={"id": \'G\'})' in text
+    assert 'sockASocket = Socket("SOCKA", schemas=sockASchemas)' in text
+    assert "#     if id == 'G':\n#         ledGreen.on()" in text
     path.write_text(text)
     declared = C.declare(path, doc.data)
     assert declared.problems == []
     doc.apply("declare", lambda d: C.set_declared(d, declared))
-    assert [s["protocol"] for s in doc.data["sockets"]] == ["LEDS0", "MOTR0", "SOCKA"]
+    assert [s["protocol"] for s in doc.data["sockets"]] == ["LEDS0", "MOTR0", "BUTN0", "SOCKA"]
     assert Project(doc.data).verify().ok
     again = C.add_socket_declaration(text, declared, doc.data)
-    assert 'sockBSocket = Socket("SOCKB")' in again
+    assert 'sockBSocket = Socket("SOCKB", schemas=sockBSchemas)' in again
 
 
 # ------------------------------------------------------------------ run
@@ -277,10 +342,10 @@ def test_run_sends_schemas_and_calls_callbacks(tmp_path):
     app, run, sent, logs, errs = started(doc, path)
     assert logs == ["started"]
     app.resolve("percentDial", "A").user_change(55)
-    assert sent == ["MOTR0:P055"]
-    assert app.handle_frame("LEDS0", "GE")                                  # hub: led G flash complete
+    assert sent == ["MOTR0:AP055"]                                         # id A, setPercent, 55
+    assert app.handle_frame("BUTN0", "AP")                                  # hub: button A pressed
     assert app.resolve("indicator", "A").lit
-    assert logs[-1] == "flash done G True" and errs == []
+    assert logs[-1] == "pressed A True" and errs == []
 
 
 def test_callback_error_is_reported_with_its_line(tmp_path):
@@ -291,12 +356,12 @@ def test_callback_error_is_reported_with_its_line(tmp_path):
     line = PROGRAM.splitlines().index('    raise ValueError("boom")') + 1
     assert errs == [f"robot.py switchA_onChange (line {line}): ValueError: boom"]
     app.resolve("percentDial", "A").user_change(1)                         # still running
-    assert sent[-1] == "MOTR0:P001"
+    assert sent[-1] == "MOTR0:AP001"
 
 
 def test_bad_calls_raise_code_errors(tmp_path):
     src = PROGRAM.replace("    motorA.setPercent(value)", "    motorA.setPercent(value, 2)") \
-                 .replace("        ledGreen.on()", "        ledGreen.off()")
+                 .replace("ledGreen.on()           # app", "ledGreen.getState()      # app")
     doc, _, path = code_doc(tmp_path, src)
     app, run, sent, logs, errs = started(doc, path)
     app.resolve("percentDial", "A").user_change(5)
@@ -338,7 +403,7 @@ def test_declaring_cannot_send(tmp_path):
 
 def test_load_fails_when_the_file_changed(tmp_path):
     doc, _, path = code_doc(tmp_path)
-    path.write_text(PROGRAM.replace('motorSocket = Socket("MOTR0")', 'motorSocket = Socket("MOTR1")'))
+    path.write_text(PROGRAM.replace('motorSocket = MotorSocket("MOTR0")', 'motorSocket = MotorSocket("MOTR1")'))
     run = CodeRun(Project(doc.data).build_app(), path, print, print)
     with pytest.raises(A.CodeError, match="MOTR1 is not in the app's config"):
         run.load()
@@ -383,8 +448,8 @@ def test_code_mode_in_the_window(win, tmp_path):
     assert "indicatorA = Indicator('A')" in prog.read_text()
     assert [c["type"] for c in w.doc.data["app"]["components"]] == ["switch", "indicator"]
     w.add_socket()                                  # Code mode: a skeleton appended to the file
-    assert 'sockASocket = Socket("SOCKA")' in prog.read_text()
-    assert [s["protocol"] for s in w.doc.data["sockets"]] == ["SOCKA"]
+    assert 'sockASocket = Socket("SOCKA", schemas=sockASchemas)' in prog.read_text()
+    assert [s["protocol"] for s in w.doc.data["sockets"]] == ["LEDS0", "SOCKA"]
     # write a callback (as an outside IDE would), then the watcher's declare
     text = prog.read_text().replace("def switchA_onChange(id, on):\n    pass",
                                     "def switchA_onChange(id, on):\n    indicatorA.set(on)")
@@ -412,6 +477,6 @@ def test_generate_replaces_a_program_that_does_not_run(win, tmp_path):
     w.code.generate()
     assert (tmp_path / "bot.old.py").read_text() == old
     text = (tmp_path / "bot.py").read_text()
-    assert "ledA = Led('A', hwSlot=0)" in text and "Program" not in text.split('"""')[2]
+    assert "ledA = Led('A', hwSlot=0, socket=ledsSocket)" in text and "Program" not in text.split('"""')[2]
     assert w.verify_result.ok, w.verify_result.errors
     assert is_generated(w.doc.data["hub"]["components"][0])

@@ -1,26 +1,50 @@
 """BrixBot program (Code mode).
 
-The app runs this file to learn the project: the hub components, the sockets
-and the app components it declares. Callbacks run in the app and must return
-quickly; use after(ms, fn) / every(ms, fn) for later work and log(...) to print.
+One program, run by two machines:
+  Common  the sockets and the hub components both sides use;
+  App     app components and callbacks, run by the app in Python (callbacks
+          must return quickly; use after(ms, fn) / every(ms, fn) for later
+          work and log(...) to print);
+  Hub     hub-only components and hub handlers, compiled to hub functions:
+          straight statements or one if / elif / else, comparisons of the
+          handler's parameters, hub component commands, socket.write(...).
+A hub component's command, e.g. ledA.on(), sends a message when an app
+callback calls it, and drives the hardware when a hub handler does.
 """
 
 from brixbot import *
 
 
 #--------------------------------------------------------------------
-# region App
+# region Common
 #--------------------------------------------------------------------
 
+hub = Hub()
 app = App()
 
+
+ledsSocket = LedSocket('LEDS0')
+
+
+ledA = Led('A', hwSlot=0, socket=ledsSocket)
+hub.addComponent(ledA)
+
+# endregion
+
+
+#--------------------------------------------------------------------
+# region App
+#--------------------------------------------------------------------
 
 switchA = Switch('A')
 app.addComponent(switchA)
 
 
 def switchA_onChange(id, on):
-    ledA.on()
+    if on:
+        ledA.on()       # sends LEDS0 "on" with id 'A'
+    else:
+        ledA.off()      # sends LEDS0 "off" with id 'A'
 
 
 switchA.setOnChange(switchA_onChange)
@@ -39,34 +63,27 @@ app.setOnStart(onStart)
 # region Hub
 #--------------------------------------------------------------------
 
-hub = Hub()
+def ledA_onOn(id):
+    if id == 'A':
+        ledA.on()       # drives the led
 
 
-ledA = Led('A', hwSlot=0)
-hub.addComponent(ledA)
-
-# endregion
+ledsSocket.addHandler('on', ledA_onOn)
 
 
-#--------------------------------------------------------------------
-# region Sockets
-#--------------------------------------------------------------------
-
-# Sockets carry messages between app and hub. For example, to turn a hub led on:
-#   ledSocket = Socket("LEDS0")
-#   ledOn = Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB,
-#                         [VariableType("id", VariableType.Type.CHAR)],
-#                         [VariableType("cmd", VariableType.Type.CHAR, "1")])
-#   ledOn.addHubAction(ledA.on, when={"id": "A"})    # what the hub does when it arrives
-#   ledSocket.addSchema(ledOn)
-#   ledA.setSchema("on", ledOn)                      # then ledA.on() in a callback sends it
+def ledA_onOff(id):
+    if id == 'A':
+        ledA.off()
 
 
-ledsSocket = Socket("LEDS0")
-ledOnSchema = Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB,   # or HUB_TO_APP
-        [VariableType("id", VariableType.Type.CHAR)],             # common args (the same for all the socket's schemas)
-        [VariableType("cmd", VariableType.Type.CHAR, "1")],       # constant args
-        [])                                                       # args, e.g. VariableType("percent", VariableType.Type.UINT8)
-ledsSocket.addSchema(ledOnSchema)
+ledsSocket.addHandler('off', ledA_onOff)
+
+
+def ledA_onFlash(id, onPeriods, offPeriods, numFlashes):
+    if id == 'A':
+        ledA.flash(onPeriods, offPeriods, numFlashes)
+
+
+ledsSocket.addHandler('flash', ledA_onFlash)
 
 # endregion

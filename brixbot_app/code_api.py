@@ -1,33 +1,42 @@
 """What a Code mode program imports: `from brixbot import *`.
 
-A program declares the whole project - hub components, sockets with their
-schemas, app components - and the app's behaviour as callbacks:
+A program declares the whole project - sockets, hub components, app
+components - and its behaviour, in three regions (see modes/code.py stub()):
 
+    # region Common: what both sides use
     hub = Hub()
     app = App()
-    ledSocket = Socket("LEDS0")
-    ledGreen = Led('G', hwSlot=0)
+    ledsSocket = LedSocket("LEDS0")                 # or Socket("LEDS0", schemas=[...])
+    ledA = Led('A', hwSlot=0, socket=ledsSocket)    # ledA.<command> -> the schema of that name
+    hub.addComponent(ledA)
+
+    # region App: callbacks, run by the app in Python
     switchA = Switch('A')
-
-    ledOnSchema = Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB,
-            [VariableType("id", VariableType.Type.CHAR)], [VariableType("cmd", VariableType.Type.CHAR, "1")])
-    ledOnSchema.addHubAction(ledGreen.on, when={"id": 'G'})    # what the hub does with it
-    ledSocket.addSchema(ledOnSchema)
-    ledGreen.setSchema("on", ledOnSchema)                       # ledGreen.on() in the app sends it
-
+    app.addComponent(switchA)
     def switchA_onChange(id, on):
         if on:
-            ledGreen.on()
+            ledA.on()                               # app: sends LEDS0 "on" with id 'A'
+        else:
+            ledA.off()
     switchA.setOnChange(switchA_onChange)
 
-    hub.addComponent(ledGreen)
-    app.addComponent(switchA)
+    # region Hub: handlers, compiled to hub functions (modes/code_hub.py)
+    def ledA_onOn(id):
+        if id == 'A':
+            ledA.on()                               # hub: drives the led
+    ledsSocket.addHandler("on", ledA_onOn)
 
-The hub only runs what its config says, so hub behaviour is declared, not
-written as Python: addHubAction (a schema arrives -> a hub command),
-sendOnHubEvent (a hub event -> the hub sends a schema) and onHubEvent (a hub
-event -> a hub command). modes/code.py turns the declarations into the
-project's hub, sockets and app parts; code_runtime.py runs the callbacks.
+One object per component: a hub component's command called in an app
+callback sends the schema its socket (or setSchema) gives it; the same call
+in a hub handler is a hub command. Which side a handler runs on follows from
+how it is registered: socket.addHandler for an APP_TO_HUB schema and a hub
+component's setOn<Event> make hub handlers (compiled, never run in Python);
+socket.addHandler for a HUB_TO_APP schema, an app component's setOn<Event>
+and app.setOnStart / setOnStop make app callbacks.
+
+Predefined sockets (LedSocket, MotorSocket, ButtonSocket) are plain Sockets
+built with fixed schemas, named after the component commands / events they
+carry; a Socket made with your own schemas works the same way.
 
 The file is executed twice: to declare (a callback is only stored) and to
 run (the same objects, bound to the running app). One Context collects what
@@ -149,8 +158,6 @@ class Schema:
             if not isinstance(f, VariableType):
                 raise CodeError(f"schema {name!r}: fields are VariableType(...), got {f!r}")
         self.socket: Socket | None = None
-        self.hubActions: list[tuple] = []           # (HubCommand, args, when)
-        self.hubSources: list[tuple] = []           # (HubComponent, event name)
         self.handlers: list[Callable] = []
 
     @property
@@ -165,33 +172,9 @@ class Schema:
         if self.direction != direction:
             raise CodeError(f"schema {self.name!r}: {what} needs a {direction.upper()} schema")
 
-    def addHubAction(self, command: "HubCommand", *args, when: dict | None = None) -> None:
-        """When this schema reaches the hub, run a hub command. An arg naming one of the
-        schema's fields passes that field's value; any other value is passed as it is.
-        when={"field": value, ...}: only if every field equals its value."""
-        self._need(Schema.Direction.APP_TO_HUB, "addHubAction")
-        if not isinstance(command, HubCommand):
-            raise CodeError(f"schema {self.name!r}: addHubAction takes a hub component's command, "
-                            "e.g. ledGreen.on")
-        command.check_args(len(args))
-        for key in when or {}:
-            if self.field(key) is None:
-                raise CodeError(f"schema {self.name!r}: when= names no field {key!r}")
-        self.hubActions.append((command, args, dict(when or {})))
-
-    def sendOnHubEvent(self, component: "HubComponent", event: str) -> None:
-        """The hub sends this schema when the component's event happens. Each field takes
-        the event's value of the same name; a field "id" not in the event takes the
-        component's id."""
-        self._need(Schema.Direction.HUB_TO_APP, "sendOnHubEvent")
-        if not isinstance(component, HubComponent):
-            raise CodeError(f"schema {self.name!r}: sendOnHubEvent takes a hub component")
-        component.event_spec(event)
-        self.hubSources.append((component, event))
-
     def addHandler(self, fn: Callable) -> None:
-        """Call fn(*field values) in the app when this schema arrives from the hub."""
-        self._need(Schema.Direction.HUB_TO_APP, "addHandler")
+        """When this schema arrives, call fn(*field values): on the hub for an APP_TO_HUB
+        schema (fn is compiled to a hub function), in the app for a HUB_TO_APP one."""
         if not callable(fn):
             raise CodeError(f"schema {self.name!r}: addHandler takes a function")
         self.handlers.append(fn)
@@ -201,9 +184,11 @@ class Schema:
 
 
 class Socket:
+    """A socket and its schemas: Socket("LEDS0", schemas=[Socket.Schema(...), ...]),
+    or addSchema() one at a time. The schemas share their common args."""
     Schema = Schema
 
-    def __init__(self, protocol: str, rollCode: int = 0):
+    def __init__(self, protocol: str, schemas: list | None = None, rollCode: int = 0):
         if not isinstance(protocol, str) or len(protocol) != 5:
             raise CodeError(f"socket protocol {protocol!r}: five chars, e.g. 'LEDS0'")
         self.protocol, self.rollCode = protocol, rollCode
@@ -212,6 +197,10 @@ class Socket:
         if any(s.protocol == protocol for s in self._ctx.sockets):
             raise CodeError(f"two sockets {protocol}")
         self._ctx.sockets.append(self)
+        if schemas is not None and not isinstance(schemas, (list, tuple)):
+            raise CodeError(f"{protocol}: schemas= takes a list of Socket.Schema")
+        for sc in schemas or []:
+            self.addSchema(sc)
 
     @property
     def commonArgs(self) -> list[VariableType]:
@@ -219,9 +208,11 @@ class Socket:
 
     def addSchema(self, schema: Schema) -> None:
         if not isinstance(schema, Schema):
-            raise CodeError(f"{self.protocol}: addSchema takes a Socket.Schema")
+            raise CodeError(f"{self.protocol}: addSchema takes a Socket.Schema, got {schema!r}")
         if schema.socket is not None:
             raise CodeError(f"schema {schema.name!r} is already in socket {schema.socket.protocol}")
+        if any(sc.name == schema.name for sc in self.schemas):
+            raise CodeError(f"{self.protocol}: two schemas {schema.name!r}")
         if self.schemas:
             first = self.schemas[0].commonArgs
             if len(first) != len(schema.commonArgs) or not all(a.same(b) for a, b in zip(first, schema.commonArgs)):
@@ -230,11 +221,28 @@ class Socket:
         schema.socket = self
         self.schemas.append(schema)
 
-    def write(self, schema: Schema, ack: bool = False, *values) -> None:
-        """Send an APP_TO_HUB schema: values for its common args, then its args."""
-        if schema.socket is not self:
-            raise CodeError(f"schema {schema.name!r} is not in socket {self.protocol}")
-        schema._need(Schema.Direction.APP_TO_HUB, "write")
+    def schema(self, name: "str | Schema") -> Schema:
+        """The schema of that name (a Schema of this socket is returned as it is)."""
+        if isinstance(name, Schema):
+            if name.socket is not self:
+                raise CodeError(f"schema {name.name!r} is not in socket {self.protocol}")
+            return name
+        sc = next((sc for sc in self.schemas if sc.name == name), None)
+        if sc is None:
+            names = ", ".join(sc.name for sc in self.schemas) or "none"
+            raise CodeError(f"{self.protocol} has no schema {name!r} (schemas: {names})")
+        return sc
+
+    def addHandler(self, schema: "str | Schema", fn: Callable) -> None:
+        """When the schema arrives, call fn(*its value fields): a hub handler for an
+        APP_TO_HUB schema (compiled to a hub function), an app callback for HUB_TO_APP."""
+        self.schema(schema).addHandler(fn)
+
+    def write(self, schema: "str | Schema", ack: bool = False, *values) -> None:
+        """Send a schema: values for its common args, then its args. In the app an
+        APP_TO_HUB schema; in a hub handler a HUB_TO_APP one (compiled)."""
+        schema = self.schema(schema)
+        schema._need(Schema.Direction.APP_TO_HUB, "write (in the app)")
         if len(values) != len(schema.fields):
             names = ", ".join(f.name for f in schema.fields) or "none"
             raise CodeError(f"{self.protocol} {schema.name}: write takes {len(schema.fields)} value(s) ({names}), "
@@ -243,6 +251,54 @@ class Socket:
 
     def __repr__(self) -> str:
         return f"<Socket {self.protocol}>"
+
+
+def _id_field() -> VariableType:
+    return VariableType("id", VariableType.Type.CHAR)
+
+
+def _schemas(direction: str, rows) -> list[Schema]:
+    """Schemas sharing the common arg "id": rows of (name, constant char, args)."""
+    return [Schema(name, direction, [_id_field()], [VariableType("cmd", VariableType.Type.CHAR, const)], args)
+            for name, const, args in rows]
+
+
+class LedSocket(Socket):
+    """Hub leds: on, off, flash (APP_TO_HUB), named after the led commands."""
+
+    def __init__(self, protocol: str = "LEDS0", rollCode: int = 0):
+        u8 = VariableType.Type.UINT8
+        super().__init__(protocol, _schemas(Schema.Direction.APP_TO_HUB, [
+            ("on", "1", []),
+            ("off", "0", []),
+            ("flash", "F", [VariableType("onPeriods", u8), VariableType("offPeriods", u8),
+                            VariableType("numFlashes", u8)]),
+        ]), rollCode)
+
+
+class MotorSocket(Socket):
+    """Hub motors: setPercent, setDirection (APP_TO_HUB), named after the motor commands."""
+
+    def __init__(self, protocol: str = "MOTR0", rollCode: int = 0):
+        super().__init__(protocol, _schemas(Schema.Direction.APP_TO_HUB, [
+            ("setPercent", "P", [VariableType("percent", VariableType.Type.UINT8)]),
+            ("setDirection", "D", [VariableType("direction", VariableType.Type.CHAR)]),
+        ]), rollCode)
+
+
+class ButtonSocket(Socket):
+    """Hub buttons: press, release, longPress (HUB_TO_APP), named after the button events."""
+
+    def __init__(self, protocol: str = "BUTN0", rollCode: int = 0):
+        super().__init__(protocol, _schemas(Schema.Direction.HUB_TO_APP, [
+            ("press", "P", []),
+            ("release", "R", [VariableType("duration_mS", VariableType.Type.UINT16)]),
+            ("longPress", "L", []),
+        ]), rollCode)
+
+
+# the predefined socket of each hub component type (Generate code / Add)
+PREDEFINED_SOCKETS: dict[str, type] = {"led": LedSocket, "motor": MotorSocket, "button": ButtonSocket}
 
 
 # ====================================================================== components
@@ -279,8 +335,9 @@ class Component:
 
 
 class HubCommand:
-    """A hub component's command (ledGreen.on): a reference for addHubAction /
-    onHubEvent, and callable in the app when setSchema gave it a schema."""
+    """A hub component's command (ledA.on). Called in the app it sends the schema
+    the component's socket (or setSchema) gives it; in a hub handler it is compiled
+    to a hub command."""
 
     def __init__(self, component: "HubComponent", spec: CommandSpec):
         self.component, self.spec = component, spec
@@ -298,8 +355,9 @@ class HubCommand:
     def __call__(self, *values) -> None:
         schema = self.component.schemas.get(self.name)
         if schema is None:
-            raise CodeError(f"{self.component!r}.{self.name}(): no schema - call "
-                            f"setSchema({self.name!r}, <an APP_TO_HUB schema>) first")
+            raise CodeError(f"{self.component!r}.{self.name}(): no schema - give the component a socket "
+                            f"with a schema {self.name!r} (socket=...), or call "
+                            f"setSchema({self.name!r}, <an APP_TO_HUB schema>)")
         it = iter(values)
         out = []
         for f in schema.fields:
@@ -322,13 +380,21 @@ class HubCommand:
 class HubComponent(Component):
     SIDE = "hub"
 
-    def __init__(self, id: str, hwSlot: int | None = None, **args):
+    def __init__(self, id: str, hwSlot: int | None = None, socket: Socket | None = None, **args):
         super().__init__(id, **args)
         self.hwSlot = hwSlot
+        self.socket = socket
         self.schemas: dict[str, Schema] = {}
-        self.hubEvents: list[tuple] = []            # (event name, HubCommand, args)
+        self.handlers: dict[str, list[Callable]] = {}   # event name -> hub handlers
         for k in self.SPEC.commands:
             setattr(self, k.name, HubCommand(self, k))
+        if socket is not None:
+            if not isinstance(socket, Socket):
+                raise CodeError(f"{self!r}: socket= takes a Socket, got {socket!r}")
+            for sc in socket.schemas:                   # commands map to the schemas of their name
+                if sc.direction == Schema.Direction.APP_TO_HUB and isinstance(getattr(self, sc.name, None),
+                                                                              HubCommand):
+                    self.schemas[sc.name] = sc
 
     def setSchema(self, command: str, schema: Schema) -> None:
         """component.<command>(...) in the app sends this APP_TO_HUB schema."""
@@ -339,14 +405,13 @@ class HubComponent(Component):
         schema._need(Schema.Direction.APP_TO_HUB, "setSchema")
         self.schemas[command] = schema
 
-    def onHubEvent(self, event: str, command: HubCommand, *args) -> None:
-        """On the hub: when this component's event happens, run a hub command. An arg
-        naming one of the event's values passes it; any other value is passed as it is."""
+    def onEvent(self, event: str, fn: Callable) -> None:
+        """On the hub: when the event happens, run fn(*event values) - a hub handler,
+        compiled to a hub function (setOn<Event> does the same)."""
         self.event_spec(event)
-        if not isinstance(command, HubCommand):
-            raise CodeError(f"{self!r}.onHubEvent takes a hub component's command, e.g. ledGreen.on")
-        command.check_args(len(args))
-        self.hubEvents.append((event, command, args))
+        if not callable(fn):
+            raise CodeError(f"{self!r}: a handler must be a function")
+        self.handlers.setdefault(event, []).append(fn)
 
 
 class AppComponent(Component):
@@ -372,9 +437,9 @@ def _app_command(spec: CommandSpec) -> Callable:
     return call
 
 
-def _app_event(event: str) -> Callable:
+def _set_on(event: str) -> Callable:
     def set_on(self, fn: Callable) -> None:
-        AppComponent.onEvent(self, event, fn)
+        self.onEvent(event, fn)
     set_on.__name__ = "setOn" + event[0].upper() + event[1:]
     return set_on
 
@@ -394,9 +459,9 @@ def _make_classes() -> dict[str, type]:
             if side == "app":
                 for k in spec.commands:
                     body[k.name] = _app_command(k)
-                for ev in spec.events:
-                    f = _app_event(ev.name)
-                    body[f.__name__] = f
+            for ev in spec.events:
+                f = _set_on(ev.name)
+                body[f.__name__] = f
             out[name] = type(name, (base,), body)
     return out
 
@@ -480,5 +545,6 @@ def cancel(timer_id: int) -> None:
         rt.cancel_timer(timer_id)
 
 
-__all__ = ["App", "CodeError", "Hub", "Socket", "VariableType", "after", "cancel", "every", "log",
+__all__ = ["App", "ButtonSocket", "CodeError", "Hub", "LedSocket", "MotorSocket", "Socket", "VariableType",
+           "after", "cancel", "every", "log",
            *COMPONENT_CLASSES]

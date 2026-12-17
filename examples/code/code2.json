@@ -8,14 +8,265 @@
         "#name": "ledA",
         "#generated": "code",
         "#code": {
-          "name": "ledA"
+          "name": "ledA",
+          "uses": [
+            "on ← LEDS0 on if id == 'A'",
+            "off ← LEDS0 off if id == 'A'",
+            "flash ← LEDS0 flash if id == 'A'"
+          ]
         },
         "hwSlot": 0
       }
     ],
-    "functions": []
+    "functions": [
+      {
+        "id": "0",
+        "#name": "ledA_onOn",
+        "type": "conditional",
+        "args": [
+          {
+            "#name": "id",
+            "type": "char"
+          }
+        ],
+        "conditionBlock": {
+          "conditionGroups": [
+            {
+              "type": "if",
+              "conditions": [
+                {
+                  "leftVar": {
+                    "argIndex": 0
+                  },
+                  "rightFixedVal": "A",
+                  "operator": "equal"
+                }
+              ],
+              "onTrue": [
+                {
+                  "type": "command",
+                  "componentType": "led",
+                  "componentId": "A",
+                  "commandId": 1
+                }
+              ]
+            }
+          ]
+        },
+        "#generated": "code"
+      },
+      {
+        "id": "1",
+        "#name": "ledA_onOff",
+        "type": "conditional",
+        "args": [
+          {
+            "#name": "id",
+            "type": "char"
+          }
+        ],
+        "conditionBlock": {
+          "conditionGroups": [
+            {
+              "type": "if",
+              "conditions": [
+                {
+                  "leftVar": {
+                    "argIndex": 0
+                  },
+                  "rightFixedVal": "A",
+                  "operator": "equal"
+                }
+              ],
+              "onTrue": [
+                {
+                  "type": "command",
+                  "componentType": "led",
+                  "componentId": "A",
+                  "commandId": 2
+                }
+              ]
+            }
+          ]
+        },
+        "#generated": "code"
+      },
+      {
+        "id": "2",
+        "#name": "ledA_onFlash",
+        "type": "conditional",
+        "args": [
+          {
+            "#name": "id",
+            "type": "char"
+          },
+          {
+            "#name": "onPeriods",
+            "type": "uint8"
+          },
+          {
+            "#name": "offPeriods",
+            "type": "uint8"
+          },
+          {
+            "#name": "numFlashes",
+            "type": "uint8"
+          }
+        ],
+        "conditionBlock": {
+          "conditionGroups": [
+            {
+              "type": "if",
+              "conditions": [
+                {
+                  "leftVar": {
+                    "argIndex": 0
+                  },
+                  "rightFixedVal": "A",
+                  "operator": "equal"
+                }
+              ],
+              "onTrue": [
+                {
+                  "type": "command",
+                  "componentType": "led",
+                  "componentId": "A",
+                  "commandId": 3,
+                  "inArgs": [
+                    {
+                      "argIndex": 1
+                    },
+                    {
+                      "argIndex": 2
+                    },
+                    {
+                      "argIndex": 3
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "#generated": "code"
+      }
+    ]
   },
-  "sockets": [],
+  "sockets": [
+    {
+      "protocol": "LEDS0",
+      "#name": "ledsSocket",
+      "#generated": "code",
+      "#code": {
+        "name": "ledsSocket"
+      },
+      "commonArgs": [
+        {
+          "#name": "id",
+          "type": "char"
+        }
+      ],
+      "schemas": [
+        {
+          "#name": "on",
+          "#code": {
+            "name": "on",
+            "direction": "app_to_hub"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "1"
+            }
+          ],
+          "args": [],
+          "functions": [
+            {
+              "functionId": "0",
+              "args": [
+                {
+                  "commonArgsIndex": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "#name": "off",
+          "#code": {
+            "name": "off",
+            "direction": "app_to_hub"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "0"
+            }
+          ],
+          "args": [],
+          "functions": [
+            {
+              "functionId": "1",
+              "args": [
+                {
+                  "commonArgsIndex": 0
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "#name": "flash",
+          "#code": {
+            "name": "flash",
+            "direction": "app_to_hub"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "F"
+            }
+          ],
+          "args": [
+            {
+              "#name": "onPeriods",
+              "type": "uint8"
+            },
+            {
+              "#name": "offPeriods",
+              "type": "uint8"
+            },
+            {
+              "#name": "numFlashes",
+              "type": "uint8"
+            }
+          ],
+          "functions": [
+            {
+              "functionId": "2",
+              "args": [
+                {
+                  "commonArgsIndex": 0
+                },
+                {
+                  "argsIndex": 0
+                },
+                {
+                  "argsIndex": 1
+                },
+                {
+                  "argsIndex": 2
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "app": {
     "components": [
       {
