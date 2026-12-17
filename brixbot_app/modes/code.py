@@ -480,6 +480,9 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
             sock = socket_for(c["type"]) if side == "hub" and c["type"] in A.PREDEFINED_SOCKETS else None
             if sock:
                 args.append(f"socket={sock}")
+                if c["type"] == "button" and not any(isinstance(a, dict) and a.get("key") == "releaseActive"
+                                                     for a in c.get("args") or []):
+                    args.append("releaseActive=True")   # the hub sends release events only then
             decl = f"{name} = {A.class_for(side, c['type'])}({', '.join(args)})\n{{{side}}}.addComponent({name})"
             if side == "app":                       # the component, then its callbacks
                 parts = [decl]

@@ -262,7 +262,7 @@ def test_stub_declares_the_components_on_screen(tmp_path):
             "#   on     app -> hub  id '1'                                  turn the led on\n") in text
     assert "#   release    hub -> app  id 'R' duration_mS  it was released, after duration_mS\n" in text
     assert "ledA = Led('A', hwSlot=1, socket=ledsSocket)\nhub.addComponent(ledA)" in text
-    assert "buttonA = HubButton('A', socket=buttonsSocket)" in text and "appButtonA = AppButton('A')" in text
+    assert "buttonA = HubButton('A', socket=buttonsSocket, releaseActive=True)" in text and "appButtonA = AppButton('A')" in text
     assert "def ledA_onOn(id):\n    if id == 'A':\n        ledA.on()\n\n\nledsSocket.addHandler('on', ledA_onOn)" in text
     assert "def buttonA_onRelease(id, duration_mS):\n    buttonsSocket.write('release', False, id, duration_mS)" in text
     assert "buttonsSocket.addHandler('press', buttonsSocket_onPress)" in text
