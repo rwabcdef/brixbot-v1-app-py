@@ -366,6 +366,22 @@ def predefined_schemas(ctype: str) -> list[A.Schema]:
         A.set_context(old)
 
 
+def socket_comment(ctype: str) -> str:
+    """The comment Generate code writes above a predefined socket: one line per schema
+    (name, direction, payload, what it means)."""
+    cls = A.PREDEFINED_SOCKETS[ctype]
+    arrow = {A.Schema.Direction.APP_TO_HUB: "app -> hub", A.Schema.Direction.HUB_TO_APP: "hub -> app"}
+    rows = []
+    for sc in predefined_schemas(ctype):
+        payload = " ".join([f.name for f in sc.commonArgs] + [repr(f.value) for f in sc.constantArgs]
+                           + [f.name for f in sc.args])
+        rows.append((sc.name, arrow[sc.direction], payload, sc.description))
+    w = [max(len(r[i]) for r in rows) for i in range(3)]
+    lines = [f"# {cls.__name__}: one message per schema (payload: the fields in order)"]
+    lines += [f"#   {n:<{w[0]}}  {d:<{w[1]}}  {pl:<{w[2]}}  {desc}" for n, d, pl, desc in rows]
+    return "\n".join(lines)
+
+
 def _standard_handlers(ctype: str, name: str, cid: str, sock: str) -> list[str]:
     """The hub handlers a component with its predefined socket needs: an APP_TO_HUB
     schema runs the command of its name; a hub event sends the HUB_TO_APP schema of
@@ -441,7 +457,7 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
         proto = default if default not in used else templates.free_protocol(protocols)
         protocols.append({"protocol": proto})
         name = type_sockets[ctype] = var(_SOCKET_NAMES[ctype])
-        blocks["common"].append(f"{name} = {cls.__name__}({proto!r})")
+        blocks["common"].append(f"{socket_comment(ctype)}\n{name} = {cls.__name__}({proto!r})")
         blocks["app"].extend(_app_handlers(ctype, name))
         return name
 

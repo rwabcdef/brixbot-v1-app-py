@@ -23,6 +23,10 @@ hub = Hub()
 app = App()
 
 
+# LedSocket: one message per schema (payload: the fields in order)
+#   on     app -> hub  id '1'                                  turn the led on
+#   off    app -> hub  id '0'                                  turn the led off
+#   flash  app -> hub  id 'F' onPeriods offPeriods numFlashes  flash it: on / off periods, number of flashes
 ledsSocket = LedSocket('LEDS0')
 
 

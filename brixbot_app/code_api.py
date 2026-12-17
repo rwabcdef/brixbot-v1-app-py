@@ -159,6 +159,7 @@ class Schema:
                 raise CodeError(f"schema {name!r}: fields are VariableType(...), got {f!r}")
         self.socket: Socket | None = None
         self.handlers: list[Callable] = []
+        self.description = ""                       # a predefined schema's one-line summary
 
     @property
     def fields(self) -> list[VariableType]:
@@ -258,9 +259,14 @@ def _id_field() -> VariableType:
 
 
 def _schemas(direction: str, rows) -> list[Schema]:
-    """Schemas sharing the common arg "id": rows of (name, constant char, args)."""
-    return [Schema(name, direction, [_id_field()], [VariableType("cmd", VariableType.Type.CHAR, const)], args)
-            for name, const, args in rows]
+    """Schemas sharing the common arg "id": rows of (name, constant char, args,
+    description); the description is what Generate code writes above the socket."""
+    out = []
+    for name, const, args, description in rows:
+        sc = Schema(name, direction, [_id_field()], [VariableType("cmd", VariableType.Type.CHAR, const)], args)
+        sc.description = description
+        out.append(sc)
+    return out
 
 
 class LedSocket(Socket):
@@ -269,10 +275,10 @@ class LedSocket(Socket):
     def __init__(self, protocol: str = "LEDS0", rollCode: int = 0):
         u8 = VariableType.Type.UINT8
         super().__init__(protocol, _schemas(Schema.Direction.APP_TO_HUB, [
-            ("on", "1", []),
-            ("off", "0", []),
+            ("on", "1", [], "turn the led on"),
+            ("off", "0", [], "turn the led off"),
             ("flash", "F", [VariableType("onPeriods", u8), VariableType("offPeriods", u8),
-                            VariableType("numFlashes", u8)]),
+                            VariableType("numFlashes", u8)], "flash it: on / off periods, number of flashes"),
         ]), rollCode)
 
 
@@ -281,8 +287,9 @@ class MotorSocket(Socket):
 
     def __init__(self, protocol: str = "MOTR0", rollCode: int = 0):
         super().__init__(protocol, _schemas(Schema.Direction.APP_TO_HUB, [
-            ("setPercent", "P", [VariableType("percent", VariableType.Type.UINT8)]),
-            ("setDirection", "D", [VariableType("direction", VariableType.Type.CHAR)]),
+            ("setPercent", "P", [VariableType("percent", VariableType.Type.UINT8)], "set the speed, 0 - 100 %"),
+            ("setDirection", "D", [VariableType("direction", VariableType.Type.CHAR)],
+             "set the direction: 'F' forward, 'R' reverse, 'I' idle"),
         ]), rollCode)
 
 
@@ -291,9 +298,10 @@ class ButtonSocket(Socket):
 
     def __init__(self, protocol: str = "BUTN0", rollCode: int = 0):
         super().__init__(protocol, _schemas(Schema.Direction.HUB_TO_APP, [
-            ("press", "P", []),
-            ("release", "R", [VariableType("duration_mS", VariableType.Type.UINT16)]),
-            ("longPress", "L", []),
+            ("press", "P", [], "the button was pressed"),
+            ("release", "R", [VariableType("duration_mS", VariableType.Type.UINT16)],
+             "it was released, after duration_mS"),
+            ("longPress", "L", [], "it was held past its long-press time"),
         ]), rollCode)
 
 
