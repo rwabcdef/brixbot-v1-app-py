@@ -1,0 +1,39 @@
+{
+  "hardware": "brixbot-uno-r4-v1",
+  "hub": {
+    "components": [
+      {
+        "type": "led",
+        "id": "A",
+        "#name": "ledA",
+        "#generated": "code",
+        "#code": {
+          "name": "ledA"
+        },
+        "hwSlot": 0
+      }
+    ],
+    "functions": []
+  },
+  "sockets": [],
+  "app": {
+    "components": [
+      {
+        "type": "switch",
+        "id": "A",
+        "#name": "switchA",
+        "#generated": "code",
+        "#code": {
+          "name": "switchA",
+          "uses": [
+            "change → switchA_onChange"
+          ]
+        }
+      }
+    ]
+  },
+  "mode": "code",
+  "code": {
+    "file": "code2.py"
+  }
+}

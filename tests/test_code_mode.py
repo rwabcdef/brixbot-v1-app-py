@@ -220,6 +220,28 @@ def test_stub_declares_the_components_on_screen(tmp_path):
     assert Project(doc.data).verify().ok
 
 
+def test_stub_writes_sections_and_adds_into_them(tmp_path):
+    doc = screen_doc()
+    text = C.stub(doc.data)
+    banners = [text.index(f"{C.DIVIDER}\n# region {t}\n{C.DIVIDER}\n") for t in ("App", "Hub", "Sockets")]
+    assert banners == sorted(banners)
+    app, hub, sockets = text[banners[0]:banners[1]], text[banners[1]:banners[2]], text[banners[2]:]
+    assert "app = App()" in app and "switchA_onChange" in app and "Led(" not in app
+    assert "hub = Hub()" in hub and "ledA = Led('A', hwSlot=1)" in hub and "Switch(" not in hub
+    assert "Socket(" in sockets
+    path = tmp_path / "robot.py"
+    path.write_text(text)
+    added = C.add_declaration(text, C.declare(path, doc.data), "app", "switch", doc.data)
+    assert added.index("switchB = Switch('B')") < added.index(C.DIVIDER + "\n# region Hub")
+    added = C.add_declaration(added, C.declare(path, doc.data), "hub", "led", doc.data)
+    assert added.index(C.DIVIDER + "\n# region Hub") < added.index("ledB = Led('B')") < added.index(C.DIVIDER + "\n# region Sockets")
+    added = C.add_socket_declaration(added, C.declare(path, doc.data), doc.data)
+    assert added.rstrip().endswith("sockASocket.addSchema(sockASchema)\n\n" + C.ENDREGION)
+    assert added.count(C.ENDREGION) == 3
+    path.write_text(added)
+    assert C.declare(path, doc.data).problems == []
+
+
 def test_stub_adds_only_what_is_missing(tmp_path):
     doc = screen_doc()
     mine = "from brixbot import *\n\nh = Hub()\nledA = Led('A')\nh.addComponent(ledA)\n# end\n"

@@ -20,8 +20,9 @@ columns show what the file declares, read-only. The generated items are the
 mode's stored state: sync() has nothing to regenerate. A file that cannot be
 executed keeps the previous items and reports its problem (with its line).
 
-stub() writes a new program from the components on screen, or appends to an
-existing one the components it does not declare yet.
+stub() writes a new program from the components on screen, in three sections
+(App, Hub, Sockets: foldable # region blocks, titled between DIVIDER lines), or adds to an existing one
+the components it does not declare yet; Add puts a declaration in its section.
 
 No Qt.
 """
@@ -29,6 +30,7 @@ No Qt.
 from __future__ import annotations
 
 import itertools
+import re
 import sys
 import traceback
 import types
@@ -334,16 +336,51 @@ from brixbot import *
 
 '''
 
-SOCKET_EXAMPLE = '''
-# Sockets carry messages between app and hub. For example, to turn a hub led on:
+SOCKET_EXAMPLE = """# Sockets carry messages between app and hub. For example, to turn a hub led on:
 #   ledSocket = Socket("LEDS0")
 #   ledOn = Socket.Schema("on", Socket.Schema.Direction.APP_TO_HUB,
 #                         [VariableType("id", VariableType.Type.CHAR)],
 #                         [VariableType("cmd", VariableType.Type.CHAR, "1")])
 #   ledOn.addHubAction(ledA.on, when={"id": "A"})    # what the hub does when it arrives
 #   ledSocket.addSchema(ledOn)
-#   ledA.setSchema("on", ledOn)                      # then ledA.on() in a callback sends it
-'''
+#   ledA.setSchema("on", ledOn)                      # then ledA.on() in a callback sends it"""
+
+# The program's sections, in file order. Sockets come last: they use the hub
+# components and the app callbacks. (Callbacks may name hub components and
+# schemas declared further down: they only run later.) Each section is a
+# "# region <title>" ... "# endregion" block, which editors fold, with its
+# title between two DIVIDER lines.
+DIVIDER = "#" + "-" * 68
+SECTIONS = {"app": "App", "hub": "Hub", "sockets": "Sockets"}
+ENDREGION = "# endregion"
+_DIVIDER_RE = r"#-{20,}[ \t]*"
+
+
+def _banner(section: str) -> str:
+    return f"{DIVIDER}\n# region {SECTIONS[section]}\n{DIVIDER}\n"
+
+
+def _section(section: str, text: str) -> str:
+    return f"{_banner(section)}\n{text}\n\n{ENDREGION}"
+
+
+def _insert(source: str, section: str, text: str) -> str:
+    """source with text added at the end of its section: before its "# endregion"
+    (or the next divider, if that comes first). A file without the section gets it
+    appended at its end."""
+    m = re.search(rf"^{_DIVIDER_RE}\n#[ \t]*(region[ \t]+)?{SECTIONS[section]}\b[^\n]*\n{_DIVIDER_RE}\n",
+                  source, re.M)
+    if m is None:
+        return source.rstrip("\n") + "\n\n\n" + _section(section, text) + "\n"
+    nxt = re.compile(rf"^(#[ \t]*endregion\b|{_DIVIDER_RE}$)", re.M).search(source, m.end())
+    end = nxt.start() if nxt else len(source)
+    body = source[m.end():end].rstrip("\n")
+    head = source[:m.end()] + body + ("\n\n\n" if body.strip() else "\n")
+    tail = source[end:]
+    if not tail:
+        return head + text + "\n"
+    gap = "\n\n" if tail.lstrip("#").lstrip().startswith("endregion") else "\n\n\n"
+    return head + text + gap + tail
 
 
 def _ordinary(data: dict, side: str, generated: bool = False) -> list[dict]:
@@ -353,15 +390,16 @@ def _ordinary(data: dict, side: str, generated: bool = False) -> list[dict]:
 
 def stub(data: dict, source: str | None = None, declared: Declared | None = None,
          generated: bool = False) -> str:
-    """A new program declaring the components on screen, or (source given, with
-    declared = declare() of it) source plus the components it does not declare yet.
-    Nothing already written is changed. generated: also the components an earlier
-    program declared (a new program replacing one that no longer runs)."""
+    """A new program declaring the components on screen, in the App / Hub / Sockets
+    sections, or (source given, with declared = declare() of it) source plus the
+    components it does not declare yet, each put in its section. Nothing already
+    written is changed. generated: also the components an earlier program declared
+    (a new program replacing one that no longer runs)."""
     have = declared.keys if declared else set()
     taken = set(declared.names) if declared else set()
     hub_var = (declared.hub_var if declared else None)
     app_var = (declared.app_var if declared else None)
-    blocks_hub, blocks_app, setup = [], [], []
+    blocks: dict[str, list[str]] = {"hub": [], "app": []}
 
     def var(side: str, c: dict) -> str:
         base = f"{c['type']}{c['id']}"
@@ -373,7 +411,7 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
         taken.add(name)
         return name
 
-    for side, specs, blocks in (("hub", HUB_SPECS, blocks_hub), ("app", APP_SPECS, blocks_app)):
+    for side, specs in (("hub", HUB_SPECS), ("app", APP_SPECS)):
         for c in _ordinary(data, side, generated):
             key = (side, c.get("type"), str(c.get("id")))
             if key in have or c.get("type") not in specs:
@@ -385,39 +423,31 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
             for a in c.get("args") or []:
                 if isinstance(a, dict) and a.get("key") in specs[c["type"]].init_args and a.get("value") is not None:
                     args.append(f"{a['key']}={a['value']!r}")
-            lines = [f"{name} = {A.class_for(side, c['type'])}({', '.join(args)})",
-                     f"{{{side}}}.addComponent({name})"]
-            blocks.append("\n".join(lines))
-            if side == "app":
+            parts = [f"{name} = {A.class_for(side, c['type'])}({', '.join(args)})\n{{{side}}}.addComponent({name})"]
+            if side == "app":                       # the component, then its callbacks
                 for ev in specs[c["type"]].events:
                     cb = f"{name}_on{ev.name[0].upper()}{ev.name[1:]}"
                     params = ", ".join(ev.out_names)
-                    setup.append(f"def {cb}({params}):\n    pass\n\n\n{name}.setOn{ev.name[0].upper()}"
-                                 f"{ev.name[1:]}({cb})")
+                    parts.append(f"def {cb}({params}):\n    pass\n\n\n"
+                                 f"{name}.setOn{ev.name[0].upper()}{ev.name[1:]}({cb})")
+            blocks[side].append("\n\n\n".join(parts))
 
     def fill(text: str) -> str:
         return text.replace("{hub}", hub_var or "hub").replace("{app}", app_var or "app")
 
+    def text_of(side: str, var_line: str | None) -> str:
+        return fill("\n\n\n".join(([var_line] if var_line else []) + blocks[side]))
+
     if source is None:
-        parts = [HEADER + "hub = Hub()\napp = App()\n"]
-        if blocks_hub:
-            parts.append("# ---- hub components\n" + "\n\n".join(blocks_hub) + "\n")
-        if blocks_app:
-            parts.append("# ---- app components\n" + "\n\n".join(blocks_app) + "\n")
-        parts.append(SOCKET_EXAMPLE.lstrip("\n"))
-        parts.append("# ---- app behaviour\n"
-                     "def onStart():\n    log(\"running\")\n\n\napp.setOnStart(onStart)\n"
-                     + "".join(f"\n\n{s}\n" for s in setup))
-        return fill("\n\n".join(parts))
-    if not (blocks_hub or blocks_app):
-        return source
-    new = []
-    if blocks_hub and not hub_var:
-        new.append("hub = Hub()")
-    if blocks_app and not app_var:
-        new.append("app = App()")
-    new += blocks_hub + blocks_app + setup
-    return source.rstrip("\n") + "\n\n\n# ---- added by Generate code\n" + fill("\n\n".join(new)) + "\n"
+        app = text_of("app", "app = App()") + ('\n\n\ndef onStart():\n    log("running")\n\n\n'
+                                              "app.setOnStart(onStart)")
+        out = [HEADER.rstrip("\n"), _section("app", app), _section("hub", text_of("hub", "hub = Hub()")),
+               _section("sockets", SOCKET_EXAMPLE)]
+        return "\n\n\n".join(out) + "\n"
+    for side, have_var, line in (("app", app_var, "app = App()"), ("hub", hub_var, "hub = Hub()")):
+        if blocks[side]:
+            source = _insert(source, side, text_of(side, None if have_var else line))
+    return source
 
 
 def add_declaration(source: str, declared: Declared, side: str, ctype: str, data: dict, slot=None) -> str:
@@ -457,7 +487,7 @@ def add_socket_declaration(source: str, declared: Declared, data: dict) -> str:
 # {hub_comp}.setSchema("{command}", {schema})                        # then {hub_comp}.{command}() in a callback sends it
 # (HUB_TO_APP: {schema}.sendOnHubEvent(<hub component>, "<event>") and {schema}.addHandler(<function>))
 {sock}.addSchema({schema})'''
-    return source.rstrip("\n") + "\n\n\n# ---- added by + Add: a socket\n" + text + "\n"
+    return _insert(source, "sockets", text)
 
 
 # ------------------------------------------------------------------ mode
