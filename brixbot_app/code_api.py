@@ -41,7 +41,7 @@ component's setOn<Event> make hub handlers (compiled, never run in Python);
 socket.addHandler for a HUB_TO_APP schema, an app component's setOn<Event>
 and app.setOnStart / setOnStop make app callbacks.
 
-Predefined sockets (LedSocket, MotorSocket, ButtonSocket) are plain Sockets
+Predefined sockets (LedSocket, MotorSocket, ButtonSocket, TimerSocket) are plain Sockets
 built with fixed schemas, named after the component commands / events they
 carry; a Socket made with your own schemas works the same way.
 
@@ -327,8 +327,20 @@ class ButtonSocket(Socket):
         ]), rollCode)
 
 
+# TimerSocket: one message per schema (payload: the fields in order)
+#   timeout  hub -> app  id 'T'  the timer timed out
+class TimerSocket(Socket):
+    """Hub timers: timeout (HUB_TO_APP), named after the timer event."""
+
+    def __init__(self, protocol: str = "TIMR0", rollCode: int = 0):
+        super().__init__(protocol, _schemas(Schema.Direction.HUB_TO_APP, [
+            ("timeout", "T", [], "the timer timed out"),
+        ]), rollCode)
+
+
 # the predefined socket of each hub component type (Generate code / Add)
-PREDEFINED_SOCKETS: dict[str, type] = {"led": LedSocket, "motor": MotorSocket, "button": ButtonSocket}
+PREDEFINED_SOCKETS: dict[str, type] = {"led": LedSocket, "motor": MotorSocket, "button": ButtonSocket,
+                                       "timer": TimerSocket}
 
 
 # ====================================================================== components
@@ -613,6 +625,6 @@ def cancel(timer_id: int) -> None:
         rt.cancel_timer(timer_id)
 
 
-__all__ = ["App", "ButtonSocket", "CodeError", "Hub", "LedSocket", "MotorSocket", "Socket", "VariableType",
+__all__ = ["App", "ButtonSocket", "CodeError", "Hub", "LedSocket", "MotorSocket", "Socket", "TimerSocket", "VariableType",
            "after", "cancel", "every", "log",
            *COMPONENT_CLASSES]

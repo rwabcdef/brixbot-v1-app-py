@@ -6,7 +6,7 @@ edit; run `python -m brixbot_app.code_stubs` to write it again.
 
 from typing import Any, Callable
 
-__all__ = ['App', 'ButtonSocket', 'CodeError', 'Hub', 'LedSocket', 'MotorSocket', 'Socket', 'VariableType', 'after', 'cancel', 'every', 'log', 'Led', 'HubButton', 'HubTimer', 'Motor', 'Dial', 'PercentDial', 'Switch', 'Radio', 'AppButton', 'Indicator', 'Display', 'Log', 'AppTimer']
+__all__ = ['App', 'ButtonSocket', 'CodeError', 'Hub', 'LedSocket', 'MotorSocket', 'Socket', 'TimerSocket', 'VariableType', 'after', 'cancel', 'every', 'log', 'Led', 'HubButton', 'HubTimer', 'Motor', 'Dial', 'PercentDial', 'Switch', 'Radio', 'AppButton', 'Indicator', 'Display', 'Log', 'AppTimer']
 
 
 class CodeError(Exception):
@@ -117,6 +117,14 @@ class ButtonSocket(Socket):
     """Hub buttons: press, release, longPress (HUB_TO_APP), named after the button events."""
 
     def __init__(self, protocol: str = 'BUTN0', rollCode: int = 0) -> None: ...
+
+
+# TimerSocket: one message per schema (payload: the fields in order)
+#   timeout  hub -> app  id 'T'  the timer timed out
+class TimerSocket(Socket):
+    """Hub timers: timeout (HUB_TO_APP), named after the timer event."""
+
+    def __init__(self, protocol: str = 'TIMR0', rollCode: int = 0) -> None: ...
 
 
 class Component:

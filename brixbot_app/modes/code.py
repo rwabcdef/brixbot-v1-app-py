@@ -8,7 +8,7 @@ are stored, not run) and turns what it created into project JSON:
   - hub.addComponent(c)      -> a hub component (hwSlot passed through);
   - app.addComponent(c)      -> an app component;
   - Socket / Socket.Schema   -> a socket and its schemas, in declaration order
-    (LedSocket / MotorSocket / ButtonSocket are Sockets with fixed schemas);
+    (LedSocket / MotorSocket / ButtonSocket / TimerSocket are Sockets with fixed schemas);
   - socket.addHandler(schema, fn) for an APP_TO_HUB schema, and a hub
     component's setOn<Event>(fn)  -> fn compiled to a hub function
     (code_hub.py), bound to the schema / event.
@@ -22,7 +22,7 @@ executed keeps the previous items and reports its problem (with its line).
 stub() writes a new program from the components on screen, in three sections
 (Common, App, Hub: foldable # region blocks, titled between DIVIDER lines), or
 adds to an existing one the components it does not declare yet; Add puts a
-declaration in its section. A hub led / motor / button gets the predefined
+declaration in its section. A hub led / motor / button / timer gets the predefined
 socket of its type and its standard hub handlers, written out as Python.
 
 No Qt.
@@ -320,7 +320,8 @@ DIVIDER = "#" + "-" * 68
 SECTIONS = {"common": "Common", "app": "App", "hub": "Hub"}
 ENDREGION = "# endregion"
 _DIVIDER_RE = r"#-{20,}[ \t]*"
-_SOCKET_NAMES = {"led": "ledsSocket", "motor": "motorsSocket", "button": "buttonsSocket"}
+_SOCKET_NAMES = {"led": "ledsSocket", "motor": "motorsSocket", "button": "buttonsSocket",
+                 "timer": "timersSocket"}
 
 
 def _banner(section: str) -> str:
@@ -431,7 +432,7 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
     written is changed. generated: also the components an earlier program declared
     (a new program replacing one that no longer runs).
 
-    A hub led / motor / button goes in Common with the predefined socket of its
+    A hub led / motor / button / timer goes in Common with the predefined socket of its
     type (made when the file has none), and its standard handlers go in Hub."""
     have = declared.keys if declared else set()
     taken = set(declared.names) if declared else set()

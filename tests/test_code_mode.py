@@ -312,7 +312,11 @@ def test_stub_writes_sections_and_adds_into_them(tmp_path):
     assert added.index("ledB = Led('B', socket=ledsSocket)") < app_at(added)        # Common, the socket it has
     assert added.count("LedSocket(") == 1 and hub_at(added) < added.index("def ledB_onOn(id):")
     added = C.add_declaration(added, C.declare(path, doc.data), "hub", "timer", doc.data)
-    assert hub_at(added) < added.index("timerA = HubTimer('A')")                  # hub only: Hub
+    assert added.index("timerA = HubTimer('A', socket=timersSocket)") < app_at(added)  # Common, a TimerSocket
+    assert added.count("timersSocket = TimerSocket('TIMR0')") == 1 and C.socket_comment("timer") in added
+    assert app_at(added) < added.index("def timersSocket_onTimeout(id):") < hub_at(added)
+    assert hub_at(added) < added.index("def timerA_onTimeout(id):\n    timerA.sendTimeout()")
+    assert "timerA.setOnTimeout(timerA_onTimeout)" in added
     added = C.add_socket_declaration(added, C.declare(path, doc.data), doc.data)
     assert app_at(added) > added.index('sockASocket = Socket("SOCKA", schemas=sockASchemas)')
     assert added.rstrip().endswith("<function>))\n\n" + C.ENDREGION)
