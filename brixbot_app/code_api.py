@@ -269,6 +269,10 @@ def _schemas(direction: str, rows) -> list[Schema]:
     return out
 
 
+# LedSocket: one message per schema (payload: the fields in order)
+#   on     app -> hub  id '1'                                  turn the led on
+#   off    app -> hub  id '0'                                  turn the led off
+#   flash  app -> hub  id 'F' onPeriods offPeriods numFlashes  flash it: on / off periods, number of flashes
 class LedSocket(Socket):
     """Hub leds: on, off, flash (APP_TO_HUB), named after the led commands."""
 
@@ -282,6 +286,9 @@ class LedSocket(Socket):
         ]), rollCode)
 
 
+# MotorSocket: one message per schema (payload: the fields in order)
+#   setPercent    app -> hub  id 'P' percent    set the speed, 0 - 100 %
+#   setDirection  app -> hub  id 'D' direction  set the direction: 'F' forward, 'R' reverse, 'I' idle
 class MotorSocket(Socket):
     """Hub motors: setPercent, setDirection (APP_TO_HUB), named after the motor commands."""
 
@@ -293,6 +300,10 @@ class MotorSocket(Socket):
         ]), rollCode)
 
 
+# ButtonSocket: one message per schema (payload: the fields in order)
+#   press      hub -> app  id 'P'              the button was pressed
+#   release    hub -> app  id 'R' duration_mS  it was released, after duration_mS
+#   longPress  hub -> app  id 'L'              it was held past its long-press time
 class ButtonSocket(Socket):
     """Hub buttons: press, release, longPress (HUB_TO_APP), named after the button events."""
 

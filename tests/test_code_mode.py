@@ -1,6 +1,7 @@
 """Code mode: a Python program declares the project; declared items, stubs, and running it."""
 
 import os
+from pathlib import Path
 import textwrap
 
 import pytest
@@ -277,6 +278,12 @@ def test_stub_declares_the_components_on_screen(tmp_path):
     assert all(is_generated(c) for c in doc.data["hub"]["components"] + doc.data["app"]["components"])
     assert len(doc.data["hub"]["components"]) == 2                          # the ordinary copies went
     assert Project(doc.data).verify().ok
+
+
+def test_the_socket_classes_carry_the_comment_generate_code_writes():
+    source = Path(A.__file__).read_text(encoding="utf-8")
+    for ctype, cls in A.PREDEFINED_SOCKETS.items():
+        assert f"{C.socket_comment(ctype)}\nclass {cls.__name__}(Socket):" in source, cls.__name__
 
 
 def test_stub_writes_sections_and_adds_into_them(tmp_path):
