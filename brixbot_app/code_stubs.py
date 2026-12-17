@@ -199,6 +199,12 @@ def _component(name: str, side: str, spec: ComponentSpec) -> str:
     lines = [f"class {name}({base}):", f"    \"\"\"{side} {spec.type_name}\"\"\"", "",
              f"    def __init__(self, {', '.join(init)}) -> None: ..."]
     lines += [_command(k, side) for k in spec.commands]
+    if side == "hub":
+        for ev in spec.events:
+            params = "".join(f", {n}: {_PY.get(t, 'Any')}" for n, t in zip(ev.out_names, ev.out_types) if n != "id")
+            lines.append(f"    def send{_cap(ev.name)}(self{params}) -> None:\n"
+                         f"        \"\"\"hub handler: sends the socket's {ev.name!r} schema to the app (id is the "
+                         f"component's)\"\"\"")
     for ev in spec.events:
         types = ", ".join(_PY.get(t, "Any") for t in ev.out_types)
         where = "a hub handler, compiled" if side == "hub" else "an app callback"

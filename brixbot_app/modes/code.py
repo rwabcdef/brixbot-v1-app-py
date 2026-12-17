@@ -297,7 +297,8 @@ One program, run by two machines:
           work and log(...) to print);
   Hub     hub-only components and hub handlers, compiled to hub functions:
           straight statements or one if / elif / else, comparisons of the
-          handler's parameters, hub component commands, socket.write(...).
+          handler's parameters, hub component commands, comp.send<Event>(...)
+          and socket.write(...).
 A hub component's command, e.g. ledA.on(), sends a message when an app
 callback calls it, and drives the hardware when a hub handler does.
 """
@@ -404,9 +405,9 @@ def _standard_handlers(ctype: str, name: str, cid: str, sock: str) -> list[str]:
             if ev is None:
                 continue
             fn = f"{name}_on{_cap(ev.name)}"
-            values = ", ".join(n if n in ev.out_names else repr(cid) for n in params)
+            values = ", ".join(n for n in params if n != "id")
             out.append(f"def {fn}({', '.join(ev.out_names)}):\n"
-                       f"    {sock}.write({sc.name!r}, False{', ' + values if values else ''})\n\n\n"
+                       f"    {name}.send{_cap(ev.name)}({values})\n\n\n"
                        f"{name}.setOn{_cap(ev.name)}({fn})")
     return out
 

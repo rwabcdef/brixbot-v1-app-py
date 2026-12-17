@@ -133,21 +133,21 @@ ledsSocket.addHandler('flash', ledA_onFlash)
 
 
 def buttonA_onPress(id):
-    buttonsSocket.write('press', False, id)
+    buttonA.sendPress()
 
 
 buttonA.setOnPress(buttonA_onPress)
 
 
 def buttonA_onRelease(id, duration_mS):
-    buttonsSocket.write('release', False, id, duration_mS)
+    buttonA.sendRelease(duration_mS)
 
 
 buttonA.setOnRelease(buttonA_onRelease)
 
 
 def buttonA_onLongPress(id):
-    buttonsSocket.write('longPress', False, id)
+    buttonA.sendLongPress()
 
 
 buttonA.setOnLongPress(buttonA_onLongPress)

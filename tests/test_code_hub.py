@@ -18,6 +18,8 @@ motorsSocket = MotorSocket()
 buttonsSocket = ButtonSocket()
 ledA = Led('A', socket=ledsSocket)
 motorA = Motor('A', socket=motorsSocket)
+buttonB = HubButton('B', socket=buttonsSocket)
+buttonC = HubButton('C')
 switchA = Switch('A')
 '''
 ID = [("id", "char")]
@@ -97,6 +99,17 @@ def test_socket_write_sends_a_hub_to_app_schema(tmp_path):
         {"type": "message", "protocol": "BUTN0", "schema": 0, "args": [{"fixedVal": "B"}]}]
 
 
+def test_send_event_sends_its_schema_with_the_components_id(tmp_path):
+    done, _ = compiled(tmp_path, '''
+        def h(id, duration_mS):
+            buttonB.sendRelease(duration_mS)
+            buttonB.sendPress()
+    ''', [("id", "char"), ("duration_mS", "uint16")])
+    assert done.function["operationBlock"] == [
+        {"type": "message", "protocol": "BUTN0", "schema": 1, "args": [{"fixedVal": "B"}, {"argIndex": 1}]},
+        {"type": "message", "protocol": "BUTN0", "schema": 0, "args": [{"fixedVal": "B"}]}]
+
+
 @pytest.mark.parametrize("body,line,message", [
     ("    if id.strip() == 'A':\n        ledA.on()", "id.strip()", ".strip() can't run on the hub"),
     ("    x = 1", "x = 1", "can't run an assignment"),
@@ -116,6 +129,9 @@ def test_socket_write_sends_a_hub_to_app_schema(tmp_path):
     ("    buttonsSocket.write('blink', False, id)", "write", "has no schema 'blink'"),
     ("    ledA.flash(id, hub, 1)", "flash", "hub is not a value the hub can use"),
     ("    ledA.flash(id, nowhere, 1)", "flash", "nowhere is not defined"),
+    ("    buttonC.sendPress()", "sendPress", "buttonC.sendPress(): no schema"),
+    ("    buttonB.sendRelease()", "sendRelease", "takes 1 value(s) (duration_mS), got 0"),
+    ("    buttonB.sendBlink()", "sendBlink", "has no command 'sendBlink' (it sends: sendPress, sendRelease, sendLongPress)"),
 ])
 def test_what_the_hub_cannot_run_is_an_error_with_its_line(tmp_path, body, line, message):
     with pytest.raises(HubCodeError) as err:

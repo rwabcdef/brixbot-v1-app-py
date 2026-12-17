@@ -9,6 +9,9 @@ components - and its behaviour, in three regions (see modes/code.py stub()):
     ledsSocket = LedSocket("LEDS0")                 # or Socket("LEDS0", schemas=[...])
     ledA = Led('A', hwSlot=0, socket=ledsSocket)    # ledA.<command> -> the schema of that name
     hub.addComponent(ledA)
+    buttonsSocket = ButtonSocket("BUTN0")
+    buttonA = HubButton('A', socket=buttonsSocket, releaseActive=True)  # buttonA.send<Event> -> its schema
+    hub.addComponent(buttonA)
 
     # region App: callbacks, run by the app in Python
     switchA = Switch('A')
@@ -25,10 +28,14 @@ components - and its behaviour, in three regions (see modes/code.py stub()):
         if id == 'A':
             ledA.on()                               # hub: drives the led
     ledsSocket.addHandler("on", ledA_onOn)
+    def buttonA_onPress(id):
+        buttonA.sendPress()                         # hub: sends buttonsSocket "press" to the app
+    buttonA.setOnPress(buttonA_onPress)
 
 One object per component: a hub component's command called in an app
 callback sends the schema its socket (or setSchema) gives it; the same call
-in a hub handler is a hub command. Which side a handler runs on follows from
+in a hub handler is a hub command. In a hub handler, comp.send<Event>(...)
+(buttonA.sendPress()) sends the schema named after that event to the app. Which side a handler runs on follows from
 how it is registered: socket.addHandler for an APP_TO_HUB schema and a hub
 component's setOn<Event> make hub handlers (compiled, never run in Python);
 socket.addHandler for a HUB_TO_APP schema, an app component's setOn<Event>
@@ -396,6 +403,30 @@ class HubCommand:
         return f"{self.component!r}.{self.name}"
 
 
+class HubEvent:
+    """A hub component's event, reported to the app (buttonA.sendPress): in a hub
+    handler, comp.send<Event>(values...) is compiled to sending the event's schema
+    (socket= or setSchema), its id field the component's id. It never runs in the app."""
+
+    def __init__(self, component: "HubComponent", spec):
+        self.component, self.spec = component, spec
+
+    @property
+    def name(self) -> str:
+        return self.spec.name
+
+    @property
+    def method(self) -> str:
+        return "send" + self.name[0].upper() + self.name[1:]
+
+    def __call__(self, *values) -> None:
+        raise CodeError(f"{self.component!r}.{self.method}() runs in a hub handler: it sends from the hub "
+                        "to the app")
+
+    def __repr__(self) -> str:
+        return f"{self.component!r}.{self.method}"
+
+
 class HubComponent(Component):
     SIDE = "hub"
 
@@ -403,26 +434,40 @@ class HubComponent(Component):
         super().__init__(id, **args)
         self.hwSlot = hwSlot
         self.socket = socket
-        self.schemas: dict[str, Schema] = {}
+        self.schemas: dict[str, Schema] = {}            # command -> APP_TO_HUB schema
+        self.eventSchemas: dict[str, Schema] = {}       # event -> HUB_TO_APP schema
         self.handlers: dict[str, list[Callable]] = {}   # event name -> hub handlers
         for k in self.SPEC.commands:
             setattr(self, k.name, HubCommand(self, k))
+        for ev in self.SPEC.events:
+            e = HubEvent(self, ev)
+            setattr(self, e.method, e)
         if socket is not None:
             if not isinstance(socket, Socket):
                 raise CodeError(f"{self!r}: socket= takes a Socket, got {socket!r}")
-            for sc in socket.schemas:                   # commands map to the schemas of their name
+            events = {ev.name for ev in self.SPEC.events}
+            for sc in socket.schemas:                   # commands / events map to the schemas of their name
                 if sc.direction == Schema.Direction.APP_TO_HUB and isinstance(getattr(self, sc.name, None),
                                                                               HubCommand):
                     self.schemas[sc.name] = sc
+                elif sc.direction == Schema.Direction.HUB_TO_APP and sc.name in events:
+                    self.eventSchemas[sc.name] = sc
 
-    def setSchema(self, command: str, schema: Schema) -> None:
-        """component.<command>(...) in the app sends this APP_TO_HUB schema."""
-        if not isinstance(getattr(self, command, None), HubCommand):
-            raise CodeError(f"{self!r} has no command {command!r}")
+    def setSchema(self, name: str, schema: Schema) -> None:
+        """A command: component.<command>(...) in the app sends this APP_TO_HUB schema.
+        An event: component.send<Event>(...) in a hub handler sends this HUB_TO_APP one."""
         if not isinstance(schema, Schema):
             raise CodeError(f"{self!r}.setSchema: a Socket.Schema, got {schema!r}")
-        schema._need(Schema.Direction.APP_TO_HUB, "setSchema")
-        self.schemas[command] = schema
+        if isinstance(getattr(self, name, None), HubCommand):
+            schema._need(Schema.Direction.APP_TO_HUB, f"setSchema({name!r}) (a command)")
+            self.schemas[name] = schema
+        elif any(ev.name == name for ev in self.SPEC.events):
+            schema._need(Schema.Direction.HUB_TO_APP, f"setSchema({name!r}) (an event)")
+            self.eventSchemas[name] = schema
+        else:
+            cmds = ", ".join(k.name for k in self.SPEC.commands) or "none"
+            evs = ", ".join(ev.name for ev in self.SPEC.events) or "none"
+            raise CodeError(f"{self!r} has no command or event {name!r} (commands: {cmds}; events: {evs})")
 
     def onEvent(self, event: str, fn: Callable) -> None:
         """On the hub: when the event happens, run fn(*event values) - a hub handler,

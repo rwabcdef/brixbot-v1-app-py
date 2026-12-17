@@ -84,7 +84,7 @@ def motorA_onSetPercent(id, percent):
 motorSocket.addHandler("setPercent", motorA_onSetPercent)
 
 def buttonA_onPress(id):
-    buttonSocket.write("press", False, id)
+    buttonA.sendPress()
     ledGreen.off()
 
 buttonA.setOnPress(buttonA_onPress)
@@ -138,7 +138,7 @@ def test_declare_makes_a_verified_project(tmp_path):
     assert d["sockets"][1]["schemas"][0]["functions"][0]["args"] == [{"commonArgsIndex": 0}, {"argsIndex": 0}]
     press = fns["buttonA_onPress"]
     assert press["operationBlock"][0] == {"type": "message", "protocol": "BUTN0", "schema": 0,
-                                          "args": [{"argIndex": 0}]}
+                                          "args": [{"fixedVal": "A"}]}
     led = d["hub"]["components"][0]
     assert led["hwSlot"] == 0 and led["#code"]["name"] == "ledGreen"
     assert led["#code"]["uses"] == ["on ← LEDS0 on if id == ID_LED_GREEN", "off ← buttonA press"]
@@ -196,7 +196,8 @@ def test_declared_items_replace_the_old_ones_and_ordinary_copies(tmp_path):
 
 
 @pytest.mark.parametrize("bad,problem", [
-    ("ledGreen.setSchema('blink', ledSocket.schema('on'))", "has no command 'blink'"),
+    ("ledGreen.setSchema('blink', ledSocket.schema('on'))", "has no command or event 'blink'"),
+    ("buttonA.setSchema('press', ledSocket.schema('on'))", "setSchema('press') (an event) needs a HUB_TO_APP"),
     ("ledSocket.addHandler('blink', print)", "LEDS0 has no schema 'blink' (schemas: on, off, flash)"),
     ("Socket('TOO_LONG')", "five chars"),
     ("Socket('XXXX0', schemas=ledSocket)", "schemas= takes a list"),
@@ -264,7 +265,7 @@ def test_stub_declares_the_components_on_screen(tmp_path):
     assert "ledA = Led('A', hwSlot=1, socket=ledsSocket)\nhub.addComponent(ledA)" in text
     assert "buttonA = HubButton('A', socket=buttonsSocket, releaseActive=True)" in text and "appButtonA = AppButton('A')" in text
     assert "def ledA_onOn(id):\n    if id == 'A':\n        ledA.on()\n\n\nledsSocket.addHandler('on', ledA_onOn)" in text
-    assert "def buttonA_onRelease(id, duration_mS):\n    buttonsSocket.write('release', False, id, duration_mS)" in text
+    assert "def buttonA_onRelease(id, duration_mS):\n    buttonA.sendRelease(duration_mS)" in text
     assert "buttonsSocket.addHandler('press', buttonsSocket_onPress)" in text
     assert "switchA = Switch('A', onText='go')" in text
     assert "def switchA_onChange(id, on):" in text and "switchA.setOnChange(switchA_onChange)" in text
@@ -378,6 +379,14 @@ def test_bad_calls_raise_code_errors(tmp_path):
     app.resolve("switch", "A").user_set(True)
     assert "too many values" in errs[0]
     assert "no schema" in errs[1] and sent == []
+
+
+def test_send_event_in_an_app_callback_is_reported(tmp_path):
+    src = PROGRAM.replace("    motorA.setPercent(value)", "    buttonA.sendPress()")
+    doc, _, path = code_doc(tmp_path, src)
+    app, run, sent, logs, errs = started(doc, path)
+    app.resolve("percentDial", "A").user_change(5)
+    assert "<HubButton A>.sendPress() runs in a hub handler" in errs[0] and sent == []
 
 
 def test_timers_and_stop(tmp_path):

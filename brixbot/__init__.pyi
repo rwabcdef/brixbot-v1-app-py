@@ -152,6 +152,8 @@ class Led(HubComponent):
         """app callback: sends its schema (socket= / setSchema); hub handler: runs on the hub"""
     def getState(self) -> int:
         """returns the hub's value: a Code mode program can't use it yet"""
+    def sendFlashComplete(self) -> None:
+        """hub handler: sends the socket's 'flashComplete' schema to the app (id is the component's)"""
     def setOnFlashComplete(self, fn: Callable[[], None]) -> None:
         """flashComplete: fn(no values) - a hub handler, compiled"""
 
@@ -162,6 +164,12 @@ class HubButton(HubComponent):
     def __init__(self, id: str, hwSlot: int | None = None, socket: Socket | None = None, releaseActive: Any = ..., longPressThreshold_mS: Any = ...) -> None: ...
     def getPressed(self) -> bool:
         """returns the hub's value: a Code mode program can't use it yet"""
+    def sendPress(self) -> None:
+        """hub handler: sends the socket's 'press' schema to the app (id is the component's)"""
+    def sendRelease(self, duration_mS: int) -> None:
+        """hub handler: sends the socket's 'release' schema to the app (id is the component's)"""
+    def sendLongPress(self) -> None:
+        """hub handler: sends the socket's 'longPress' schema to the app (id is the component's)"""
     def setOnPress(self, fn: Callable[[str], None]) -> None:
         """press: fn(id) - a hub handler, compiled"""
     def setOnRelease(self, fn: Callable[[str, int], None]) -> None:
@@ -182,6 +190,8 @@ class HubTimer(HubComponent):
         """app callback: sends its schema (socket= / setSchema); hub handler: runs on the hub"""
     def getRunning(self) -> bool:
         """returns the hub's value: a Code mode program can't use it yet"""
+    def sendTimeout(self) -> None:
+        """hub handler: sends the socket's 'timeout' schema to the app (id is the component's)"""
     def setOnTimeout(self, fn: Callable[[str], None]) -> None:
         """timeout: fn(id) - a hub handler, compiled"""
 

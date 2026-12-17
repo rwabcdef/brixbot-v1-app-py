@@ -11,8 +11,10 @@ source is read and translated to the hub's function format (see
   - a condition is `a OP b` (OP one of == != < <= > >=), or several joined by
     all-`and` or all-`or` (the hub joins them left to right, without
     precedence, so mixing them is refused);
-  - a statement is a hub component command, `ledA.on()` / `motorA.setPercent(p)`,
-    or `socket.write("schema", ack, values...)` sending a HUB_TO_APP schema;
+  - a statement is a hub component command, `ledA.on()` / `motorA.setPercent(p)`;
+    `comp.send<Event>(values...)`, e.g. `buttonA.sendRelease(duration_mS)`, sending
+    the HUB_TO_APP schema named after the event (its "id" field is the
+    component's id); or `socket.write("schema", ack, values...)`;
   - a value is one of the handler's parameters, a literal, or a module-level
     constant (a name bound to a number, string or bool when declaring).
 
@@ -206,20 +208,42 @@ class _Compiler:
         raise self.error(expr, f"{ast.unparse(expr)}: the hub takes a parameter, a literal or a constant here")
 
     # ---------------------------------------------------------------- statements
+    def _send_event(self, call: ast.Call, owner_name: str, owner: "A.HubComponent", ev: "A.HubEvent") -> dict:
+        """comp.send<Event>(values...): send the event's HUB_TO_APP schema; its "id" field is
+        the component's id, the others take the values in order."""
+        schema = owner.eventSchemas.get(ev.name)
+        if schema is None:
+            raise self.error(call, f"{owner_name}.{ev.method}(): no schema - give {owner_name} a socket with a "
+                                   f"HUB_TO_APP schema {ev.name!r} (socket=...), or call "
+                                   f"setSchema({ev.name!r}, <a HUB_TO_APP schema>)")
+        values = iter(call.args)
+        others = [f.name for f in schema.fields if f.name != "id"]
+        if len(call.args) != len(others):
+            raise self.error(call, f"{owner_name}.{ev.method} takes {len(others)} value(s) "
+                                   f"({', '.join(others) or 'none'}), got {len(call.args)}")
+        args = [{"fixedVal": owner.id} if f.name == "id" else self._value(next(values)) for f in schema.fields]
+        sock = schema.socket
+        self.out.messages.append((sock, schema))
+        return {"type": "message", "protocol": sock.protocol, "schema": sock.schemas.index(schema), "args": args}
+
     def _op(self, st: ast.stmt, cond: str) -> dict:
         if not (isinstance(st, ast.Expr) and isinstance(st.value, ast.Call)
                 and isinstance(st.value.func, ast.Attribute) and isinstance(st.value.func.value, ast.Name)):
             raise self.error(st, f"the hub can't run {_kind(st)}: a hub handler calls hub component commands "
-                                 "(ledA.on()) and socket.write(...)")
+                                 "(ledA.on()), comp.send<Event>(...) and socket.write(...)")
         call = st.value
         if call.keywords:
             raise self.error(call, "the hub takes positional values only")
         owner_name, attr = call.func.value.id, call.func.attr
         owner = self.globals.get(owner_name)
+        if isinstance(owner, A.HubComponent) and isinstance(getattr(owner, attr, None), A.HubEvent):
+            return self._send_event(call, owner_name, owner, getattr(owner, attr))
         if isinstance(owner, A.HubComponent):
             cmd = getattr(owner, attr, None)
             if not isinstance(cmd, A.HubCommand):
-                raise self.error(call, f"{owner_name} has no command {attr!r}")
+                sends = ", ".join(f"send{e.name[0].upper()}{e.name[1:]}" for e in owner.SPEC.events)
+                hint = f" (it sends: {sends})" if sends and attr.startswith("send") else ""
+                raise self.error(call, f"{owner_name} has no command {attr!r}{hint}")
             spec = cmd.spec
             if spec.ret_type != NONE:
                 raise self.error(call, f"{owner_name}.{attr}() returns a value, which a hub handler can't use")
@@ -264,7 +288,7 @@ class _Compiler:
             raise self.error(call, f"{owner_name} is an app component: the hub can't call it (send a "
                                    "HUB_TO_APP schema and handle it in the app)")
         raise self.error(call, f"the hub can't run {owner_name}.{attr}(): a hub handler calls hub component "
-                               "commands (ledA.on()) and socket.write(...)")
+                               "commands (ledA.on()), comp.send<Event>(...) and socket.write(...)")
 
 
 def _kind(st: ast.stmt) -> str:

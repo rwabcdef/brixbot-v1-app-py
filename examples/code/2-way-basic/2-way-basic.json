@@ -234,7 +234,7 @@
             "schema": 0,
             "args": [
               {
-                "argIndex": 0
+                "fixedVal": "A"
               }
             ]
           }
@@ -262,7 +262,7 @@
             "schema": 1,
             "args": [
               {
-                "argIndex": 0
+                "fixedVal": "A"
               },
               {
                 "argIndex": 1
@@ -289,7 +289,7 @@
             "schema": 2,
             "args": [
               {
-                "argIndex": 0
+                "fixedVal": "A"
               }
             ]
           }
