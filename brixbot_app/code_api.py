@@ -328,12 +328,20 @@ class ButtonSocket(Socket):
 
 
 # TimerSocket: one message per schema (payload: the fields in order)
-#   timeout  hub -> app  id 'T'  the timer timed out
+#   start       app -> hub  id 'S'             start the timer
+#   stop        app -> hub  id 'X'             stop it
+#   setTimeout  app -> hub  id 'M' timeout_mS  set its timeout, in mS
+#   timeout     hub -> app  id 'T'             the timer timed out
 class TimerSocket(Socket):
-    """Hub timers: timeout (HUB_TO_APP), named after the timer event."""
+    """Hub timers: start, stop, setTimeout (APP_TO_HUB), named after the timer
+    commands, and timeout (HUB_TO_APP), named after the timer event."""
 
     def __init__(self, protocol: str = "TIMR0", rollCode: int = 0):
-        super().__init__(protocol, _schemas(Schema.Direction.HUB_TO_APP, [
+        super().__init__(protocol, _schemas(Schema.Direction.APP_TO_HUB, [
+            ("start", "S", [], "start the timer"),
+            ("stop", "X", [], "stop it"),
+            ("setTimeout", "M", [VariableType("timeout_mS", VariableType.Type.UINT16)], "set its timeout, in mS"),
+        ]) + _schemas(Schema.Direction.HUB_TO_APP, [
             ("timeout", "T", [], "the timer timed out"),
         ]), rollCode)
 

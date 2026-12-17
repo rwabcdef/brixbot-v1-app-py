@@ -317,6 +317,9 @@ def test_stub_writes_sections_and_adds_into_them(tmp_path):
     assert app_at(added) < added.index("def timersSocket_onTimeout(id):") < hub_at(added)
     assert hub_at(added) < added.index("def timerA_onTimeout(id):\n    timerA.sendTimeout()")
     assert "timerA.setOnTimeout(timerA_onTimeout)" in added
+    assert "def timerA_onSetTimeout(id, timeout_mS):\n    if id == 'A':\n        timerA.setTimeout(timeout_mS)" in added
+    assert "timersSocket.addHandler('start', timerA_onStart)" in added
+    assert "timersSocket.addHandler('stop', timerA_onStop)" in added
     added = C.add_socket_declaration(added, C.declare(path, doc.data), doc.data)
     assert app_at(added) > added.index('sockASocket = Socket("SOCKA", schemas=sockASchemas)')
     assert added.rstrip().endswith("<function>))\n\n" + C.ENDREGION)
