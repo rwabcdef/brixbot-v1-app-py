@@ -1,7 +1,8 @@
 """Code mode in the window: the Code box, the code editor dock, and the program run.
 
 CodeController(window) owns:
-  - the "Code" group box at the top (Generate code / Edit / Open in IDE),
+  - the "Code" group box at the top (Generate code, its "shared handlers"
+    tick box - saved in QSettings, default on - Edit, Open in IDE),
     shown only in Code mode;
   - a dock with a plain text editor for the program (Save writes the file);
   - a file watcher: when the program changes on disk (this editor or an
@@ -23,13 +24,17 @@ from pathlib import Path
 from PySide6.QtCore import QFileSystemWatcher, Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase
 from PySide6.QtWidgets import (
-    QDockWidget, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QCheckBox, QDockWidget, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
 )
 
 from ..code_runtime import CodeRun
 from ..engine.runtime import Program
 from ..modes import code as C
 from ..modes import mode_of
+from . import theme
+
+
+SHARED_KEY = "code/sharedHandlers"     # QSettings (theme._settings()): the "shared handlers" tick box
 
 
 class CodeController:
@@ -47,7 +52,12 @@ class CodeController:
         self.btn_generate.clicked.connect(self.generate)
         self.btn_edit.clicked.connect(self.edit)
         self.btn_ide.clicked.connect(self.open_in_ide)
-        for b in (self.btn_generate, self.btn_edit, self.btn_ide):
+        self.chk_shared = QCheckBox("shared handlers")
+        self.chk_shared.setToolTip("Generate code: hub components of one socket share one handler per schema "
+                                   "(an if / elif on id), so each schema uses one hub function")
+        self.chk_shared.setChecked(theme._settings().value(SHARED_KEY, True, type=bool))
+        self.chk_shared.toggled.connect(lambda on: theme._settings().setValue(SHARED_KEY, on))
+        for b in (self.btn_generate, self.chk_shared, self.btn_edit, self.btn_ide):
             bl.addWidget(b)
         self.box.setVisible(False)
 
@@ -158,9 +168,9 @@ class CodeController:
                 p.replace(backup)
                 self.w.log(f"kept the old program as {backup.name}")
                 old, declared = None, None
-                text = C.stub(self.w.doc.data, None, None, generated=True)
+                text = C.stub(self.w.doc.data, None, None, generated=True, shared=self.chk_shared.isChecked())
             else:
-                text = C.stub(self.w.doc.data, old, declared)
+                text = C.stub(self.w.doc.data, old, declared, shared=self.chk_shared.isChecked())
         except OSError as exc:
             self.w.log(f"cannot generate code: {exc}", "error")
             return
@@ -318,7 +328,7 @@ class CodeController:
         run = CodeRun(app_program, p, lambda m: self.w.log(m), lambda m: self.w.log(m, "error"))
         try:
             run.load()
-        except Exception as exc:                    # the user's code
+        except (Exception, SystemExit) as exc:      # the user's code (sys.exit() too)
             self.w.log(f"{p.name} {C.describe(exc, p)}", "error")
             return False
         self.run = run

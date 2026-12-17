@@ -108,7 +108,7 @@ def declare(path: Path, data: dict) -> Declared:
     old = A.set_context(ctx)
     try:
         module = exec_program(Path(path), ctx)
-    except Exception as exc:                    # the user's code: report it
+    except (Exception, SystemExit) as exc:      # the user's code (sys.exit() too): report it
         out.problems.append(describe(exc, Path(path)))
         out.failed = True
         return out
@@ -132,6 +132,7 @@ def declare(path: Path, data: dict) -> Declared:
 
 class _Serialiser:
     def __init__(self, ctx: A.Context, names: dict[int, str], data: dict, out: Declared, tree: ast.Module):
+        self._compiled: dict = {}
         self.ctx, self.names, self.out, self.tree = ctx, names, out, tree
         self.g = {GENERATED_KEY: CodeMode.name}
         self._fn_ids = [f for f in (data.get("hub") or {}).get("functions") or [] if not is_generated(f)]
@@ -216,7 +217,16 @@ class _Serialiser:
                 "commonArgs": [f.json() for f in s.commonArgs], "schemas": schemas}
 
     def compile(self, fn, params: list[tuple[str, str]], label: str):
-        """fn compiled to a hub function (added), or None with the problem reported."""
+        """fn compiled to a hub function (added), or None with the problem reported.
+        A function registered more than once with the same parameters (a handler
+        shared by several components) is compiled once: one hub function, bound
+        to each of them."""
+        key = (id(fn), tuple(params))
+        if key not in self._compiled:
+            self._compiled[key] = self._compile(fn, params, label)
+        return self._compiled[key]
+
+    def _compile(self, fn, params: list[tuple[str, str]], label: str):
         try:
             done = compile_handler(self.tree, fn, params)
         except HubCodeError as exc:
@@ -413,6 +423,44 @@ def _standard_handlers(ctype: str, name: str, cid: str, sock: str) -> list[str]:
     return out
 
 
+def _shared_handlers(ctype: str, sock: str, members: list[tuple[str, str]], fn_name) -> list[str]:
+    """The standard hub handlers of several components sharing a predefined socket,
+    one per schema: an if / elif chain on id, so each schema costs one hub function
+    however many components there are. members: (variable, id). fn_name(base)
+    returns a free name. An event that carries no id (led flashComplete) cannot
+    tell the components apart: it keeps one handler per component."""
+    out = []
+    spec = HUB_SPECS[ctype]
+    base = sock[:-len("Socket")] if sock.endswith("Socket") and sock != "Socket" else sock
+    for sc in predefined_schemas(ctype):
+        params = [f.name for f in sc.fields]
+        if sc.direction == A.Schema.Direction.APP_TO_HUB:
+            fn = fn_name(f"{base}_on{_cap(sc.name)}")
+            branches = "".join(f"    {'if' if i == 0 else 'elif'} {params[0]} == {cid!r}:\n"
+                               f"        {name}.{sc.name}({', '.join(params[1:])})\n"
+                               for i, (name, cid) in enumerate(members))
+            out.append(f"def {fn}({', '.join(params)}):\n{branches}\n\n{sock}.addHandler({sc.name!r}, {fn})")
+            continue
+        ev = next((e for e in spec.events if e.name == sc.name), None)
+        if ev is None:
+            continue
+        values = ", ".join(n for n in params if n != "id")
+        if not ev.out_names or ev.out_names[0] != "id":
+            for name, _cid in members:
+                fn = f"{name}_on{_cap(ev.name)}"
+                out.append(f"def {fn}({', '.join(ev.out_names)}):\n"
+                           f"    {name}.send{_cap(ev.name)}({values})\n\n\n"
+                           f"{name}.setOn{_cap(ev.name)}({fn})")
+            continue
+        fn = fn_name(f"{base}_on{_cap(ev.name)}")
+        branches = "".join(f"    {'if' if i == 0 else 'elif'} id == {cid!r}:\n"
+                           f"        {name}.send{_cap(ev.name)}({values})\n"
+                           for i, (name, cid) in enumerate(members))
+        binds = "\n".join(f"{name}.setOn{_cap(ev.name)}({fn})" for name, _cid in members)
+        out.append(f"def {fn}({', '.join(ev.out_names)}):\n{branches}\n\n{binds}")
+    return out
+
+
 def _app_handlers(ctype: str, sock: str) -> list[str]:
     """App callbacks for a new predefined socket's HUB_TO_APP schemas."""
     out = []
@@ -425,7 +473,7 @@ def _app_handlers(ctype: str, sock: str) -> list[str]:
 
 
 def stub(data: dict, source: str | None = None, declared: Declared | None = None,
-         generated: bool = False) -> str:
+         generated: bool = False, shared: bool = True) -> str:
     """A new program declaring the components on screen, in the Common / App / Hub
     sections, or (source given, with declared = declare() of it) source plus the
     components it does not declare yet, each put in its section. Nothing already
@@ -433,7 +481,9 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
     (a new program replacing one that no longer runs).
 
     A hub led / motor / button / timer goes in Common with the predefined socket of its
-    type (made when the file has none), and its standard handlers go in Hub."""
+    type (made when the file has none), and its standard handlers go in Hub: with
+    shared, the new components of one socket share one handler per schema
+    (_shared_handlers), else each gets its own."""
     have = declared.keys if declared else set()
     taken = set(declared.names) if declared else set()
     hub_var = (declared.hub_var if declared else None)
@@ -442,6 +492,7 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
     protocols = [s for s in data.get("sockets") or [] if isinstance(s, dict)
                  and (source is not None or not is_generated(s))]
     blocks: dict[str, list[str]] = {"common": [], "app": [], "hub": []}
+    groups: dict[tuple[str, str], list[tuple[str, str]]] = {}   # (type, socket) -> (variable, id)
 
     def var(base: str) -> str:
         name, n = base, 2
@@ -495,9 +546,16 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
                 blocks["app"].append("\n\n\n".join(parts))
             elif sock:                              # Common; its standard handlers in Hub
                 blocks["common"].append(decl)
-                blocks["hub"].extend(_standard_handlers(c["type"], name, str(c["id"]), sock))
+                groups.setdefault((c["type"], sock), []).append((name, str(c["id"])))
             else:
                 blocks["hub"].append(decl)
+
+    for (ctype, sock), members in groups.items():
+        if shared and len(members) > 1:
+            blocks["hub"].extend(_shared_handlers(ctype, sock, members, var))
+        else:
+            for name, cid in members:
+                blocks["hub"].extend(_standard_handlers(ctype, name, cid, sock))
 
     def fill(text: str) -> str:
         return text.replace("{hub}", hub_var or "hub").replace("{app}", app_var or "app")

@@ -184,7 +184,7 @@ class CodeRun:
     def _run(self, fn: Callable, *args) -> None:
         try:
             fn(*args)
-        except Exception as exc:                    # the user's code: report, keep running
+        except (Exception, SystemExit) as exc:      # the user's code (sys.exit() too): report, keep running
             name = getattr(fn, "__name__", "callback")
             line = C.where(exc, self.path)[:-2]
             self.error(f"{self.path.name} {name}{f' ({line})' if line else ''}: {type(exc).__name__}: {exc}")

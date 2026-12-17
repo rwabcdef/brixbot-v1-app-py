@@ -331,6 +331,44 @@ def test_stub_writes_sections_and_adds_into_them(tmp_path):
     assert Project(doc.data).verify().ok, Project(doc.data).verify().errors
 
 
+def two_of_each_doc():
+    doc = Document(Project(templates.new_project()))
+    doc.apply("add", lambda d: d["hub"]["components"].extend(
+        {"type": t, "id": i} for t in ("led", "button") for i in "AB"))
+    doc.apply("code", lambda d: (switch_mode(d, "code"), C.set_code_file(d, "robot.py")))
+    return doc
+
+
+def test_stub_shares_one_handler_per_schema(tmp_path):
+    counts = {}
+    for shared in (True, False):
+        doc = two_of_each_doc()
+        text = C.stub(doc.data, shared=shared)
+        path = tmp_path / f"robot_{shared}.py"
+        path.write_text(text)
+        declared = C.declare(path, doc.data)
+        assert declared.problems == []
+        doc.apply("declare", lambda d: C.set_declared(d, declared))
+        assert Project(doc.data).verify().ok, Project(doc.data).verify().errors
+        counts[shared] = len(declared.hub_functions)
+        if shared:
+            assert ("def leds_onOn(id):\n    if id == 'A':\n        ledA.on()\n    elif id == 'B':\n"
+                    "        ledB.on()\n\n\nledsSocket.addHandler('on', leds_onOn)") in text
+            assert ("def buttons_onRelease(id, duration_mS):\n    if id == 'A':\n"
+                    "        buttonA.sendRelease(duration_mS)\n    elif id == 'B':\n"
+                    "        buttonB.sendRelease(duration_mS)\n\n\n"
+                    "buttonA.setOnRelease(buttons_onRelease)\nbuttonB.setOnRelease(buttons_onRelease)") in text
+            assert "def ledB_onFlashComplete():" in text         # no id in the event: one per led
+            assert "def ledA_onOn(" not in text
+            hub = doc.data["hub"]["components"]
+            fids = {c["id"]: c["events"][1]["functions"][0]["functionId"] for c in hub if c["type"] == "button"}
+            assert fids["A"] == fids["B"]                          # one function, bound to both
+        else:
+            assert "def ledA_onOn(id):" in text and "leds_onOn" not in text
+    # leds: on, off, flash shared + 2 flashComplete; buttons: 3 shared
+    assert counts == {True: 3 + 2 + 3, False: 2 * 4 + 2 * 3}
+
+
 def test_stub_adds_only_what_is_missing(tmp_path):
     doc = screen_doc()
     mine = "from brixbot import *\n\nh = Hub()\nledA = Led('A')\nh.addComponent(ledA)\n# end\n"
@@ -496,6 +534,34 @@ def test_code_mode_in_the_window(win, tmp_path):
     assert w.app_program.resolve("indicator", "A").lit
     w.action_stop()
     assert w.code.run is None and w.app_program.event_hook is None
+
+
+def test_a_program_calling_exit_is_reported(tmp_path):
+    path = tmp_path / "robot.py"
+    path.write_text("import sys\nsys.exit()\n")
+    declared = C.declare(path, two_of_each_doc().data)
+    assert declared.failed and "SystemExit" in declared.problems[0]
+
+
+def test_shared_handlers_tick_box(win, tmp_path):
+    w, app = win
+    w.action_new()
+    w.project.save(tmp_path / "bot.json")
+    w.add_component("hub", "led")
+    w.add_component("hub", "led")
+    w.set_mode("code")
+    assert w.code.chk_shared.isChecked()                   # default on
+    w.code.chk_shared.setChecked(False)
+    w.code.generate()
+    text = (tmp_path / "bot.py").read_text()
+    assert "def ledA_onOn(id):" in text and "def ledB_onOn(id):" in text and "leds_onOn" not in text
+    from brixbot_app.gui import code_panel, theme
+    assert theme._settings().value(code_panel.SHARED_KEY, True, type=bool) is False   # remembered
+    (tmp_path / "bot.py").write_text("nope()\n")    # does not run: Generate writes it anew
+    w.code.chk_shared.setChecked(True)
+    w.code.generate()
+    assert "def leds_onOn(id):" in (tmp_path / "bot.py").read_text()
+    assert w.verify_result.ok, w.verify_result.errors
 
 
 def test_generate_replaces_a_program_that_does_not_run(win, tmp_path):
