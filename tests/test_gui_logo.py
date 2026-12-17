@@ -1,5 +1,5 @@
-"""The logo: packaged SVGs render, the app icon has its sizes, and the toolbar
-logo follows the theme (black on Light, white on Dark)."""
+"""The logo: packaged SVGs render, the app icon has its sizes, and the
+banner's robots follow the theme (black on Light, white on Dark)."""
 
 import os
 
@@ -50,14 +50,14 @@ def test_app_icon_sizes(qapp):
     assert set(logo.ICON_SIZES) <= sizes
 
 
-def test_toolbar_logo_follows_theme(qapp, tmp_path, monkeypatch):
+def test_banner_robots_follow_theme(qapp, tmp_path, monkeypatch):
     ini = str(tmp_path / "settings.ini")
     monkeypatch.setattr(theme, "_settings", lambda: QSettings(ini, QSettings.Format.IniFormat))
     w = MainWindow()
     try:
-        assert _ink(w.logo_label.pixmap()).red() == 0
+        assert len(w.banner_robots) == 4 and all(_ink(r.pixmap()).red() == 0 for r in w.banner_robots)
         w.set_theme(theme.DARK_NAME)
-        assert _ink(w.logo_label.pixmap()).red() == 255
+        assert all(_ink(r.pixmap()).red() == 255 for r in w.banner_robots)
     finally:
         w.close()
         theme.apply(theme.LIGHT_NAME)

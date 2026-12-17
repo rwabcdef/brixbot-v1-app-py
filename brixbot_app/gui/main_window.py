@@ -24,7 +24,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QGroupBox,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDockWidget, QFileDialog, QFormLayout, QFrame, QGroupBox,
     QHBoxLayout, QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSplitter, QStackedWidget,
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
@@ -69,6 +69,10 @@ def item_kind(path: tuple) -> str | None:
     if len(path) == 3 and path[1] == "functions":
         return "function"
     return None
+
+
+BANNER_ROBOTS = 2           # robots on each side of the banner's wordmark
+BANNER_ROBOT_PX = 24        # their height; the banner is 10 px taller
 
 
 class MainWindow(QMainWindow):
@@ -173,16 +177,36 @@ class MainWindow(QMainWindow):
         box.exec()
 
     def _update_logo(self) -> None:
-        """The toolbar logo takes the theme's text colour; at 48 px the name can't be read,
-        so it is the version without it."""
-        self.logo_label.setPixmap(logo.pixmap(48, logo.colour_for(theme.current().name), self.devicePixelRatioF(),
-                                              name=False))
+        """The banner's robots take the theme's text colour; this small, the name on the
+        body can't be read, so they are the version without it."""
+        pm = logo.pixmap(BANNER_ROBOT_PX, logo.colour_for(theme.current().name), self.devicePixelRatioF(),
+                         name=False)
+        for r in self.banner_robots:
+            r.setPixmap(pm)
 
     def _build_ui(self) -> None:
         central = QWidget()
         root = QVBoxLayout(central)
-        self.wordmark = logo.Wordmark(14)
-        root.addWidget(self.wordmark, 0, Qt.AlignmentFlag.AlignLeft)
+        # the banner: a full-width rounded box, the wordmark between the robots
+        self.banner = QFrame()
+        self.banner.setObjectName("banner")
+        self.banner.setFixedHeight(BANNER_ROBOT_PX + 10)
+        bl = QHBoxLayout(self.banner)
+        bl.setContentsMargins(10, 4, 10, 4)
+        bl.setSpacing(6)
+        self.banner_robots = [QLabel() for _ in range(2 * BANNER_ROBOTS)]
+        self.wordmark = logo.Wordmark(16)
+        bl.addStretch(1)
+        for r in self.banner_robots[:BANNER_ROBOTS]:
+            bl.addWidget(r, 0, Qt.AlignmentFlag.AlignVCenter)
+        bl.addSpacing(10)
+        bl.addWidget(self.wordmark, 0, Qt.AlignmentFlag.AlignVCenter)
+        bl.addSpacing(10)
+        for r in self.banner_robots[BANNER_ROBOTS:]:
+            bl.addWidget(r, 0, Qt.AlignmentFlag.AlignVCenter)
+        bl.addStretch(1)
+        self._update_logo()
+        root.addWidget(self.banner)
 
         top = QHBoxLayout()
         self.hw_box = QGroupBox("Hardware")
@@ -225,10 +249,6 @@ class MainWindow(QMainWindow):
         top.addWidget(run)
         self._top = top                         # Code mode adds its box after Run
         top.addStretch(1)
-        self.logo_label = QLabel()
-        self.logo_label.setToolTip("BrixBot")
-        self._update_logo()
-        top.addWidget(self.logo_label, 0, Qt.AlignmentFlag.AlignVCenter)
         root.addLayout(top)
 
         split = QSplitter(Qt.Orientation.Vertical)

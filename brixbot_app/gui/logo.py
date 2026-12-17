@@ -10,11 +10,12 @@ one colour on a transparent background with the face cut out, so:
     both light and dark taskbars - see `app_icon()`.
 
 Each colour comes with and without the 7-segment "brixbot" on the body. The
-name can't be read below about 128 px, so small uses (the toolbar logo, the
+name can't be read below about 128 px, so small uses (the banner's robots, the
 icon) take the version without it.
 
-The wordmark above the main window's buttons (`Wordmark`) is that same
-italic 7-segment "brixbot", read out of the logo SVG and painted on its own.
+The wordmark in the main window's banner (`Wordmark`, between the robots) is
+that same italic 7-segment "brixbot", read out of the logo SVG and painted on
+its own.
 """
 
 from __future__ import annotations

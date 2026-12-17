@@ -1,8 +1,9 @@
 """Code mode in the window: the Code box, the code editor dock, and the program run.
 
 CodeController(window) owns:
-  - the "Code" group box at the top (Generate code, its "shared handlers"
-    tick box - saved in QSettings, default on - Edit, Open in IDE),
+  - the "Code" group box at the top: Generate code, Edit, Open in IDE, and
+    below them how Generate code writes hub handlers ("shared handlers",
+    default on; "events by socket.write", default off; saved in QSettings),
     shown only in Code mode;
   - a dock with a plain text editor for the program (Save writes the file);
   - a file watcher: when the program changes on disk (this editor or an
@@ -35,6 +36,7 @@ from . import theme
 
 
 SHARED_KEY = "code/sharedHandlers"     # QSettings (theme._settings()): the "shared handlers" tick box
+WRITE_KEY = "code/writeEvents"         # ... and "events by socket.write"
 
 
 class CodeController:
@@ -43,7 +45,11 @@ class CodeController:
         self.run: CodeRun | None = None
 
         self.box = QGroupBox("Code")
-        bl = QHBoxLayout(self.box)
+        box_l = QVBoxLayout(self.box)
+        bl = QHBoxLayout()
+        checks = QHBoxLayout()
+        box_l.addLayout(bl)
+        box_l.addLayout(checks)
         self.btn_generate = QPushButton("Generate code")
         self.btn_generate.setToolTip("write the program file from the components on screen, "
                                      "or add the ones it does not declare yet")
@@ -57,8 +63,18 @@ class CodeController:
                                    "(an if / elif on id), so each schema uses one hub function")
         self.chk_shared.setChecked(theme._settings().value(SHARED_KEY, True, type=bool))
         self.chk_shared.toggled.connect(lambda on: theme._settings().setValue(SHARED_KEY, on))
-        for b in (self.btn_generate, self.chk_shared, self.btn_edit, self.btn_ide):
+        self.chk_write = QCheckBox("events by socket.write")
+        self.chk_write.setToolTip("Generate code: a shared event handler is one socket.write(...) "
+                                  "instead of an if / elif of comp.send<Event>(...) - shorter in the hub config")
+        self.chk_write.setChecked(theme._settings().value(WRITE_KEY, False, type=bool))
+        self.chk_write.toggled.connect(lambda on: theme._settings().setValue(WRITE_KEY, on))
+        self.chk_write.setEnabled(self.chk_shared.isChecked())
+        self.chk_shared.toggled.connect(self.chk_write.setEnabled)
+        for b in (self.btn_generate, self.btn_edit, self.btn_ide):
             bl.addWidget(b)
+        checks.addWidget(self.chk_shared)
+        checks.addWidget(self.chk_write)
+        checks.addStretch(1)
         self.box.setVisible(False)
 
         self.editor = QPlainTextEdit()
@@ -168,9 +184,9 @@ class CodeController:
                 p.replace(backup)
                 self.w.log(f"kept the old program as {backup.name}")
                 old, declared = None, None
-                text = C.stub(self.w.doc.data, None, None, generated=True, shared=self.chk_shared.isChecked())
+                text = C.stub(self.w.doc.data, None, None, generated=True, **self._style())
             else:
-                text = C.stub(self.w.doc.data, old, declared, shared=self.chk_shared.isChecked())
+                text = C.stub(self.w.doc.data, old, declared, **self._style())
         except OSError as exc:
             self.w.log(f"cannot generate code: {exc}", "error")
             return
@@ -184,6 +200,10 @@ class CodeController:
         self.declare()
         self._load_editor(force=True)
         self.edit()
+
+    def _style(self) -> dict:
+        """How Generate code writes hub handlers: the Code box's tick boxes."""
+        return {"shared": self.chk_shared.isChecked(), "write_events": self.chk_write.isChecked()}
 
     @staticmethod
     def _backup_name(p: Path) -> Path:

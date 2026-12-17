@@ -369,6 +369,28 @@ def test_stub_shares_one_handler_per_schema(tmp_path):
     assert counts == {True: 3 + 2 + 3, False: 2 * 4 + 2 * 3}
 
 
+def test_shared_event_handlers_by_socket_write(tmp_path):
+    sizes = {}
+    for write in (False, True):
+        doc = two_of_each_doc()
+        text = C.stub(doc.data, shared=True, write_events=write)
+        path = tmp_path / f"robot_{write}.py"
+        path.write_text(text)
+        declared = C.declare(path, doc.data)
+        assert declared.problems == []
+        doc.apply("declare", lambda d: C.set_declared(d, declared))
+        assert Project(doc.data).verify().ok, Project(doc.data).verify().errors
+        sizes[write] = len(Project(doc.data).generate())
+        if write:
+            assert ("def buttons_onRelease(id, duration_mS):\n"
+                    "    buttonsSocket.write('release', False, id, duration_mS)\n\n\n"
+                    "buttonA.setOnRelease(buttons_onRelease)\nbuttonB.setOnRelease(buttons_onRelease)") in text
+            assert "def ledA_onFlashComplete():\n    ledA.sendFlashComplete()" in text   # no id: as before
+            assert "def leds_onOn(id):\n    if id == 'A':" in text                       # commands: as before
+            assert len(declared.hub_functions) == 8
+    assert sizes[True] < sizes[False]
+
+
 def test_stub_adds_only_what_is_missing(tmp_path):
     doc = screen_doc()
     mine = "from brixbot import *\n\nh = Hub()\nledA = Led('A')\nh.addComponent(ledA)\n# end\n"
@@ -562,6 +584,13 @@ def test_shared_handlers_tick_box(win, tmp_path):
     w.code.generate()
     assert "def leds_onOn(id):" in (tmp_path / "bot.py").read_text()
     assert w.verify_result.ok, w.verify_result.errors
+    assert not w.code.chk_write.isChecked() and w.code.chk_write.isEnabled()   # default off
+    w.code.chk_shared.setChecked(False)
+    assert not w.code.chk_write.isEnabled()                                     # only for shared handlers
+    w.code.chk_shared.setChecked(True)
+    w.code.chk_write.setChecked(True)
+    assert w.code._style() == {"shared": True, "write_events": True}
+    assert theme._settings().value(code_panel.WRITE_KEY, False, type=bool) is True
 
 
 def test_generate_replaces_a_program_that_does_not_run(win, tmp_path):

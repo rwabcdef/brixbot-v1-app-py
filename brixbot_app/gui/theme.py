@@ -91,6 +91,7 @@ def _roles(t: Theme) -> str:
     out.append(f'QLabel#row[selected="true"] {{ background: {t.row_select_bg}; }}')
     out.append(f'QLabel#row[error="true"] {{ border-left: 4px solid {t.error}; }}')
     out.append(f"QFrame#column {{ border: 1px solid {t.column_border}; border-radius: 14px; }}")
+    out.append(f"QFrame#banner {{ border: 1px solid {t.column_border}; border-radius: 8px; }}")
     out.append(f"QFrame#listrow {{ border: 1px solid {t.listrow_border}; border-radius: 4px; }}")
     out.append(f"QLabel#listrowTitle {{ color: {t.listrow_title}; font-size: 11px; }}")
     out.append(f"QLabel#hint {{ color: {t.hint}; }}")

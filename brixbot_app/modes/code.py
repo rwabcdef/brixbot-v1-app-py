@@ -423,12 +423,16 @@ def _standard_handlers(ctype: str, name: str, cid: str, sock: str) -> list[str]:
     return out
 
 
-def _shared_handlers(ctype: str, sock: str, members: list[tuple[str, str]], fn_name) -> list[str]:
+def _shared_handlers(ctype: str, sock: str, members: list[tuple[str, str]], fn_name,
+                     write_events: bool = False) -> list[str]:
     """The standard hub handlers of several components sharing a predefined socket,
     one per schema: an if / elif chain on id, so each schema costs one hub function
     however many components there are. members: (variable, id). fn_name(base)
     returns a free name. An event that carries no id (led flashComplete) cannot
-    tell the components apart: it keeps one handler per component."""
+    tell the components apart: it keeps one handler per component.
+    write_events: an event handler is one socket.write(schema, False, id, ...)
+    instead of the if / elif chain of comp.send<Event>(...) - shorter in the
+    hub config, as it needs no conditions."""
     out = []
     spec = HUB_SPECS[ctype]
     base = sock[:-len("Socket")] if sock.endswith("Socket") and sock != "Socket" else sock
@@ -453,9 +457,12 @@ def _shared_handlers(ctype: str, sock: str, members: list[tuple[str, str]], fn_n
                            f"{name}.setOn{_cap(ev.name)}({fn})")
             continue
         fn = fn_name(f"{base}_on{_cap(ev.name)}")
-        branches = "".join(f"    {'if' if i == 0 else 'elif'} id == {cid!r}:\n"
-                           f"        {name}.send{_cap(ev.name)}({values})\n"
-                           for i, (name, cid) in enumerate(members))
+        if write_events:
+            branches = f"    {sock}.write({sc.name!r}, False, {', '.join(params)})\n"
+        else:
+            branches = "".join(f"    {'if' if i == 0 else 'elif'} id == {cid!r}:\n"
+                               f"        {name}.send{_cap(ev.name)}({values})\n"
+                               for i, (name, cid) in enumerate(members))
         binds = "\n".join(f"{name}.setOn{_cap(ev.name)}({fn})" for name, _cid in members)
         out.append(f"def {fn}({', '.join(ev.out_names)}):\n{branches}\n\n{binds}")
     return out
@@ -473,7 +480,7 @@ def _app_handlers(ctype: str, sock: str) -> list[str]:
 
 
 def stub(data: dict, source: str | None = None, declared: Declared | None = None,
-         generated: bool = False, shared: bool = True) -> str:
+         generated: bool = False, shared: bool = True, write_events: bool = False) -> str:
     """A new program declaring the components on screen, in the Common / App / Hub
     sections, or (source given, with declared = declare() of it) source plus the
     components it does not declare yet, each put in its section. Nothing already
@@ -483,7 +490,8 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
     A hub led / motor / button / timer goes in Common with the predefined socket of its
     type (made when the file has none), and its standard handlers go in Hub: with
     shared, the new components of one socket share one handler per schema
-    (_shared_handlers), else each gets its own."""
+    (_shared_handlers; write_events: an event's is one socket.write), else each
+    gets its own."""
     have = declared.keys if declared else set()
     taken = set(declared.names) if declared else set()
     hub_var = (declared.hub_var if declared else None)
@@ -552,7 +560,7 @@ def stub(data: dict, source: str | None = None, declared: Declared | None = None
 
     for (ctype, sock), members in groups.items():
         if shared and len(members) > 1:
-            blocks["hub"].extend(_shared_handlers(ctype, sock, members, var))
+            blocks["hub"].extend(_shared_handlers(ctype, sock, members, var, write_events))
         else:
             for name, cid in members:
                 blocks["hub"].extend(_standard_handlers(ctype, name, cid, sock))
