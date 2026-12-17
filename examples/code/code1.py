@@ -29,9 +29,10 @@ app = App()
 
 
 # LedSocket: one message per schema (payload: the fields in order)
-#   on     app -> hub  id '1'                                  turn the led on
-#   off    app -> hub  id '0'                                  turn the led off
-#   flash  app -> hub  id 'F' onPeriods offPeriods numFlashes  flash it: on / off periods, number of flashes
+#   on             app -> hub  id '1'                                  turn the led on
+#   off            app -> hub  id '0'                                  turn the led off
+#   flash          app -> hub  id 'F' onPeriods offPeriods numFlashes  flash it: on / off periods, number of flashes
+#   flashComplete  hub -> app  id 'C'                                  a flash finished
 ledsSocket = LedSocket('LEDS0')
 
 
@@ -64,6 +65,13 @@ def onStart():
 
 
 app.setOnStart(onStart)
+
+
+def ledsSocket_onFlashComplete(id):
+    log("led", id, "finished flashing")
+
+
+ledsSocket.addHandler('flashComplete', ledsSocket_onFlashComplete)
 
 
 def onStop():
@@ -105,6 +113,7 @@ ledsSocket.addHandler('flash', ledA_onFlash)
 
 def ledA_onFlashComplete():
     ledA.on()                   # when the flashes end, leave the led lit
+    ledA.sendFlashComplete()    # and tell the app (LEDS0 "flashComplete")
 
 
 ledA.setOnFlashComplete(ledA_onFlashComplete)

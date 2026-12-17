@@ -265,6 +265,21 @@
               ]
             }
           ]
+        },
+        {
+          "#name": "flashComplete",
+          "#code": {
+            "name": "flashComplete",
+            "direction": "hub_to_app"
+          },
+          "constantArgs": [
+            {
+              "#name": "cmd",
+              "type": "char",
+              "value": "C"
+            }
+          ],
+          "args": []
         }
       ]
     }

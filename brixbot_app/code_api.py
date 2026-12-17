@@ -277,11 +277,13 @@ def _schemas(direction: str, rows) -> list[Schema]:
 
 
 # LedSocket: one message per schema (payload: the fields in order)
-#   on     app -> hub  id '1'                                  turn the led on
-#   off    app -> hub  id '0'                                  turn the led off
-#   flash  app -> hub  id 'F' onPeriods offPeriods numFlashes  flash it: on / off periods, number of flashes
+#   on             app -> hub  id '1'                                  turn the led on
+#   off            app -> hub  id '0'                                  turn the led off
+#   flash          app -> hub  id 'F' onPeriods offPeriods numFlashes  flash it: on / off periods, number of flashes
+#   flashComplete  hub -> app  id 'C'                                  a flash finished
 class LedSocket(Socket):
-    """Hub leds: on, off, flash (APP_TO_HUB), named after the led commands."""
+    """Hub leds: on, off, flash (APP_TO_HUB), named after the led commands, and
+    flashComplete (HUB_TO_APP), named after the led event."""
 
     def __init__(self, protocol: str = "LEDS0", rollCode: int = 0):
         u8 = VariableType.Type.UINT8
@@ -290,6 +292,8 @@ class LedSocket(Socket):
             ("off", "0", [], "turn the led off"),
             ("flash", "F", [VariableType("onPeriods", u8), VariableType("offPeriods", u8),
                             VariableType("numFlashes", u8)], "flash it: on / off periods, number of flashes"),
+        ]) + _schemas(Schema.Direction.HUB_TO_APP, [
+            ("flashComplete", "C", [], "a flash finished"),
         ]), rollCode)
 
 

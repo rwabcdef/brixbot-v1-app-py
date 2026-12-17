@@ -162,6 +162,8 @@ def test_a_plain_socket_with_its_own_schemas_works_like_a_predefined_one(tmp_pat
                   [VariableType("onPeriods", VariableType.Type.UINT8),
                    VariableType("offPeriods", VariableType.Type.UINT8),
                    VariableType("numFlashes", VariableType.Type.UINT8)]),
+    Socket.Schema("flashComplete", Socket.Schema.Direction.HUB_TO_APP, [VariableType("id", VariableType.Type.CHAR)],
+                  [VariableType("cmd", VariableType.Type.CHAR, "C")]),
 ]
 ledSocket = Socket("LEDS0", schemas=ledSchemas, rollCode=345)"""
     plain = PROGRAM.replace('ledSocket = LedSocket("LEDS0", rollCode=345)', schemas)
@@ -198,7 +200,7 @@ def test_declared_items_replace_the_old_ones_and_ordinary_copies(tmp_path):
 @pytest.mark.parametrize("bad,problem", [
     ("ledGreen.setSchema('blink', ledSocket.schema('on'))", "has no command or event 'blink'"),
     ("buttonA.setSchema('press', ledSocket.schema('on'))", "setSchema('press') (an event) needs a HUB_TO_APP"),
-    ("ledSocket.addHandler('blink', print)", "LEDS0 has no schema 'blink' (schemas: on, off, flash)"),
+    ("ledSocket.addHandler('blink', print)", "LEDS0 has no schema 'blink' (schemas: on, off, flash, flashComplete)"),
     ("Socket('TOO_LONG')", "five chars"),
     ("Socket('XXXX0', schemas=ledSocket)", "schemas= takes a list"),
     ("ledSocket.addSchema(motorSocket.schema('setPercent'))", "already in socket MOTR0"),
@@ -260,7 +262,11 @@ def test_stub_declares_the_components_on_screen(tmp_path):
     text = C.stub(doc.data)
     assert "ledsSocket = LedSocket('LEDS0')" in text and "buttonsSocket = ButtonSocket('BUTN0')" in text
     assert ("# LedSocket: one message per schema (payload: the fields in order)\n"
-            "#   on     app -> hub  id '1'                                  turn the led on\n") in text
+            "#   on             app -> hub  id '1'                                  turn the led on\n") in text
+    assert "#   flashComplete  hub -> app  id 'C'                                  a flash finished\n" in text
+    assert C.socket_comment("led") + "\nledsSocket = LedSocket('LEDS0')" in text
+    assert "def ledA_onFlashComplete():\n    ledA.sendFlashComplete()" in text
+    assert "def ledsSocket_onFlashComplete(id):\n    pass" in text
     assert "#   release    hub -> app  id 'R' duration_mS  it was released, after duration_mS\n" in text
     assert "ledA = Led('A', hwSlot=1, socket=ledsSocket)\nhub.addComponent(ledA)" in text
     assert "buttonA = HubButton('A', socket=buttonsSocket, releaseActive=True)" in text and "appButtonA = AppButton('A')" in text
