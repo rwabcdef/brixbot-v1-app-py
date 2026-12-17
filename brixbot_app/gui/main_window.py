@@ -71,7 +71,7 @@ def item_kind(path: tuple) -> str | None:
     return None
 
 
-BANNER_ROBOTS = 2           # robots on each side of the banner's wordmark
+BANNER_ROBOTS = 1           # robots on each side of the banner's wordmark
 BANNER_ROBOT_PX = 24        # their height; the banner is 10 px taller
 
 
@@ -177,12 +177,14 @@ class MainWindow(QMainWindow):
         box.exec()
 
     def _update_logo(self) -> None:
-        """The banner's robots take the theme's text colour; this small, the name on the
-        body can't be read, so they are the version without it."""
-        pm = logo.pixmap(BANNER_ROBOT_PX, logo.colour_for(theme.current().name), self.devicePixelRatioF(),
-                         name=False)
+        """The robots (the banner's and the larger one at the end of the buttons) take
+        the theme's text colour; this small, the name on the body can't be read, so
+        they are the version without it."""
+        colour, dpr = logo.colour_for(theme.current().name), self.devicePixelRatioF()
+        pm = logo.pixmap(BANNER_ROBOT_PX, colour, dpr, name=False)
         for r in self.banner_robots:
             r.setPixmap(pm)
+        self.logo_label.setPixmap(logo.pixmap(48, colour, dpr, name=False))
 
     def _build_ui(self) -> None:
         central = QWidget()
@@ -205,7 +207,6 @@ class MainWindow(QMainWindow):
         for r in self.banner_robots[BANNER_ROBOTS:]:
             bl.addWidget(r, 0, Qt.AlignmentFlag.AlignVCenter)
         bl.addStretch(1)
-        self._update_logo()
         root.addWidget(self.banner)
 
         top = QHBoxLayout()
@@ -249,6 +250,10 @@ class MainWindow(QMainWindow):
         top.addWidget(run)
         self._top = top                         # Code mode adds its box after Run
         top.addStretch(1)
+        self.logo_label = QLabel()
+        self.logo_label.setToolTip("BrixBot")
+        top.addWidget(self.logo_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self._update_logo()
         root.addLayout(top)
 
         split = QSplitter(Qt.Orientation.Vertical)

@@ -1,5 +1,5 @@
 """The logo: packaged SVGs render, the app icon has its sizes, and the
-banner's robots follow the theme (black on Light, white on Dark)."""
+robots (banner and button row) follow the theme (black on Light, white on Dark)."""
 
 import os
 
@@ -55,9 +55,10 @@ def test_banner_robots_follow_theme(qapp, tmp_path, monkeypatch):
     monkeypatch.setattr(theme, "_settings", lambda: QSettings(ini, QSettings.Format.IniFormat))
     w = MainWindow()
     try:
-        assert len(w.banner_robots) == 4 and all(_ink(r.pixmap()).red() == 0 for r in w.banner_robots)
+        robots = [*w.banner_robots, w.logo_label]
+        assert len(robots) == 3 and all(_ink(r.pixmap()).red() == 0 for r in robots)
         w.set_theme(theme.DARK_NAME)
-        assert all(_ink(r.pixmap()).red() == 255 for r in w.banner_robots)
+        assert all(_ink(r.pixmap()).red() == 255 for r in robots)
     finally:
         w.close()
         theme.apply(theme.LIGHT_NAME)
