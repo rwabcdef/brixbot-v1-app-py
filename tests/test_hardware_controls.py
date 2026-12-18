@@ -73,6 +73,37 @@ def test_shield_build_checks_pins_like_the_firmware():
         {"type": "led", "id": "A", "hwSlot": 0}]}, "sockets": [], "app": {}}).generate())["components"][0]["pin"] == "A3"
 
 
+ADAFRUIT = load_hardware("adafruit-motor-shield-v1-uno-r4")
+
+
+def test_adafruit_shield_matches_hub_table():
+    # hub Brix_HwConfig.cpp, BRIX_HWCONFIG__SHIELD 2
+    assert ADAFRUIT.id in HARDWARE_TYPES
+    pins = ["D2", "D13", "A0", "A1", "A2", "A3", "A4", "A5"]
+    assert [s.pin for s in ADAFRUIT.slots["led"]] == pins
+    assert [s.pin for s in ADAFRUIT.slots["button"]] == pins
+    assert len(ADAFRUIT.slots["timer"]) == 4
+    assert [s.pin for s in ADAFRUIT.slots["motor"]] == ["M1", "M2", "M3", "M4"]
+    assert set(ADAFRUIT.slots) <= set(HUB_SPECS)
+
+
+def test_adafruit_shield_build():
+    from brixbot_app.engine.builder import build_side
+    def err(comps):
+        try:
+            build_side("hub", {"components": comps}, [], hw=ADAFRUIT)
+        except E.BuildError as exc:
+            return exc.code
+        return None
+    # the hardware test config: led D2, led D13, motor M1
+    assert err([{"type": "led", "id": "A", "pin": "D2"}, {"type": "led", "id": "B", "pin": "D13"},
+                {"type": "motor", "id": "A", "pin": "M1"}]) is None
+    assert err([{"type": "motor", "id": c} for c in "ABCD"]) is None
+    assert err([{"type": "motor", "id": c} for c in "ABCDE"]) == E.NO_HW_SLOT
+    assert err([{"type": "led", "id": "A", "pin": "D7"}]) == E.NO_HW_SLOT          # 74HCT595 /OE
+    assert err([{"type": "led", "id": "A", "pin": "D2"}, {"type": "button", "id": "A", "pin": "D2"}]) == E.NO_HW_SLOT
+
+
 def test_builder_pin_rules():
     from brixbot_app.engine.builder import build_side
     def err(comps, hw=SHIELD):
