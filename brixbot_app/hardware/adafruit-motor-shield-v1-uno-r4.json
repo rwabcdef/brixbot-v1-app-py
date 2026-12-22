@@ -1,11 +1,12 @@
 {
-  "#comment": "Adafruit Motor Shield v1 (2 x L293D + 74HCT595) on the UNO R4 Minima. Mirrors ../hub/brixbot_hub/Brix_HwConfig.cpp with BRIX_HWCONFIG__SHIELD 2: each type's slots are the hub's pin table filtered to that type, in table order. D2, D13, A0 - A5 are the pins the shield leaves free; each can be a led or a button (A0 - A5 later also a pot). D13 also drives the Minima's L LED, which may pull a button input low. Motors M1 - M4 follow the shield schematic: M1 EN D11, M2 D3, M3 D5, M4 D6, directions from the 74HCT595 (Adafruit's AFMotor library swaps M3 / M4). Servo pins D9 / D10 are not used.",
+  "#comment": "Adafruit Motor Shield v1 (2 x L293D + 74HCT595) on the UNO R4 Minima. Mirrors ../hub/brixbot_hub/Brix_HwConfig.cpp with BRIX_HWCONFIG__SHIELD 2: each type's slots are the hub's pin table filtered to that type, in table order. D2, D13, A0 - A5 are the pins the shield leaves free; each can be a led or a button (A0 - A5 later also a pot). D13 also drives the Minima's L LED, which may pull a button input low. Motors M1 - M4 follow the shield schematic: M1 EN D11, M2 D3, M3 D5, M4 D6, directions from the 74HCT595 (Adafruit's AFMotor library swaps M3 / M4). Its RC servo pins D9 / D10 are not used; a Power Functions servo (type servo) takes a motor slot instead, sharing M1 - M4 with the motors, and needs 10 kOhm pull-downs from both terminals to GND.",
   "id": "adafruit-motor-shield-v1-uno-r4",
   "name": "Adafruit Motor Shield v1 (L293D) (Arduino UNO R4)",
   "components": [
     {"type": "led", "slots": [{"pin": "D2"}, {"pin": "D13"}, {"pin": "A0"}, {"pin": "A1"}, {"pin": "A2"}, {"pin": "A3"}, {"pin": "A4"}, {"pin": "A5"}]},
     {"type": "button", "slots": [{"pin": "D2"}, {"pin": "D13"}, {"pin": "A0"}, {"pin": "A1"}, {"pin": "A2"}, {"pin": "A3"}, {"pin": "A4"}, {"pin": "A5"}]},
     {"type": "timer", "slots": [{}, {}, {}, {}]},
-    {"type": "motor", "slots": [{"pin": "M1"}, {"pin": "M2"}, {"pin": "M3"}, {"pin": "M4"}]}
+    {"type": "motor", "slots": [{"pin": "M1"}, {"pin": "M2"}, {"pin": "M3"}, {"pin": "M4"}]},
+    {"type": "servo", "slots": [{"pin": "M1"}, {"pin": "M2"}, {"pin": "M3"}, {"pin": "M4"}]}
   ]
 }

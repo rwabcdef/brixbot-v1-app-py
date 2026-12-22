@@ -6,7 +6,7 @@ edit; run `python -m brixbot_app.code_stubs` to write it again.
 
 from typing import Any, Callable
 
-__all__ = ['App', 'ButtonSocket', 'CodeError', 'Hub', 'LedSocket', 'MotorSocket', 'Socket', 'TimerSocket', 'VariableType', 'after', 'cancel', 'every', 'log', 'Led', 'HubButton', 'HubTimer', 'Motor', 'Dial', 'PercentDial', 'Switch', 'Radio', 'AppButton', 'Indicator', 'Display', 'Log', 'AppTimer']
+__all__ = ['App', 'ButtonSocket', 'CodeError', 'Hub', 'LedSocket', 'MotorSocket', 'Socket', 'TimerSocket', 'VariableType', 'after', 'cancel', 'every', 'log', 'Led', 'HubButton', 'HubTimer', 'Motor', 'Servo', 'Dial', 'PercentDial', 'Switch', 'Radio', 'AppButton', 'Indicator', 'Display', 'Log', 'AppTimer']
 
 
 class CodeError(Exception):
@@ -221,6 +221,16 @@ class Motor(HubComponent):
     def setDirection(self, direction: str) -> None:
         """app callback: sends its schema (socket= / setSchema); hub handler: runs on the hub"""
     def getDirection(self) -> str:
+        """returns the hub's value: a Code mode program can't use it yet"""
+
+
+class Servo(HubComponent):
+    """hub servo"""
+
+    def __init__(self, id: str, hwSlot: int | None = None, socket: Socket | None = None) -> None: ...
+    def setPosition(self, position: int) -> None:
+        """app callback: sends its schema (socket= / setSchema); hub handler: runs on the hub"""
+    def getPosition(self) -> int:
         """returns the hub's value: a Code mode program can't use it yet"""
 
 

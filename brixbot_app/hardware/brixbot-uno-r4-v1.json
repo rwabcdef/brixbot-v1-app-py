@@ -1,11 +1,12 @@
 {
-  "#comment": "Components physically available on the test breadboard. Mirrors ../hub/brixbot_hub/Brix_HwConfig.cpp (BRIX_HWCONFIG__SHIELD 0): each type's slots are the hub's pin table filtered to that type, in table order. motor M1 is an L293 H-bridge: EN A4, 1A D2, 2A D3.",
+  "#comment": "Components physically available on the test breadboard. Mirrors ../hub/brixbot_hub/Brix_HwConfig.cpp (BRIX_HWCONFIG__SHIELD 0): each type's slots are the hub's pin table filtered to that type, in table order. motor M1 is an L293 H-bridge: EN A4, 1A D2, 2A D3. Servo slots are the motor slots (a Power Functions servo drives a motor bridge as a servo); a slot is shared, so a motor and a servo cannot both have it.",
   "id": "brixbot-uno-r4-v1",
   "name": "BrixBot hub v1 (Arduino UNO R4)",
   "components": [
     {"type": "led", "slots": [{"pin": "D5"}, {"pin": "D4"}]},
     {"type": "button", "slots": [{"pin": "D7"}, {"pin": "D6"}, {"pin": "D8"}]},
     {"type": "timer", "slots": [{}, {}, {}, {}]},
-    {"type": "motor", "slots": [{"pin": "M1"}]}
+    {"type": "motor", "slots": [{"pin": "M1"}]},
+    {"type": "servo", "slots": [{"pin": "M1"}]}
   ]
 }

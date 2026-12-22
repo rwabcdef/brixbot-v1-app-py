@@ -229,3 +229,37 @@ def test_motor_controls():
     controls.connect(data, "hub", m, HUB_SPECS["motor"].command(3), socket=0)   # setDirection(char)
     assert [sc["args"][0]["type"] for sc in data["sockets"][0]["schemas"]] == ["uint8", "char"]
     assert Project(data).verify().ok
+
+
+def test_servo_shares_the_motor_slots():
+    # hub Brix_Servo: takes a MOTORS slot via HwConfig::takeMotor, like a motor
+    from brixbot_app.engine.builder import build_side
+    def err(comps, hw):
+        try:
+            build_side("hub", {"components": comps}, [], hw=hw)
+        except E.BuildError as exc:
+            return exc.code
+        return None
+    for hw in (HW, SHIELD, ADAFRUIT):
+        assert [s.pin for s in hw.slots["servo"]] == [s.pin for s in hw.slots["motor"]], hw.id
+    assert err([{"type": "servo", "id": "A", "pin": "M3"}], ADAFRUIT) is None
+    assert err([{"type": "motor", "id": "A", "pin": "M3"}, {"type": "servo", "id": "A", "pin": "M3"}], ADAFRUIT) == E.NO_HW_SLOT
+    assert err([{"type": "motor", "id": c} for c in "ABC"] + [{"type": "servo", "id": "A"}], ADAFRUIT) is None
+    assert err([{"type": "motor", "id": c} for c in "ABCD"] + [{"type": "servo", "id": "A"}], ADAFRUIT) == E.NO_HW_SLOT
+    assert err([{"type": "motor", "id": "A"}, {"type": "servo", "id": "A"}], HW) == E.NO_HW_SLOT   # one bridge
+    p = Project({"hardware": ADAFRUIT.id, "sockets": [], "app": {},
+                 "hub": {"components": [{"type": "motor", "id": "A", "hwSlot": 0}, {"type": "servo", "id": "A"}]}})
+    assert json.loads(p.generate())["components"] == [{"type": "motor", "id": "A", "pin": "M1"},
+                                                      {"type": "servo", "id": "A", "pin": "M2"}]
+    assert p.verify().ok
+
+
+def test_servo_controls():
+    assert [c.name for c in controls.control_commands(HUB_SPECS["servo"])] == ["setPosition"]
+    data = templates.new_project()
+    data["hardware"] = ADAFRUIT.id
+    s = {"type": "servo", "id": "A", "hwSlot": 2}
+    data["hub"]["components"].append(s)
+    controls.connect(data, "hub", s, HUB_SPECS["servo"].command(1))       # setPosition(int8)
+    assert data["sockets"][0]["schemas"][0]["args"][0]["type"] == "int8"
+    assert Project(data).verify().ok
